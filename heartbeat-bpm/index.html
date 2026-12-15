@@ -114,6 +114,7 @@
   <button id="bSync" class="primary">同步节拍</button>
   <button id="bVib">震动</button>
 </footer>
+<label id="hapLbl" style="position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0;overflow:hidden" aria-hidden="true"><input type="checkbox" switch id="hapSw" tabindex="-1"></label>
 <div id="note">仅供参考，不能替代医疗设备。</div>
 
 <script>
@@ -149,6 +150,13 @@
     return '很快，先休息一会再测';
   }
 
+  // 震动：安卓用 navigator.vibrate；iOS 不支持，改用隐藏 switch 控件触发系统触感（iOS 18+ Safari）
+  function buzz(ms){
+    if (!vibOn) return;
+    if (navigator.vibrate) { navigator.vibrate(ms); return; }
+    try { $('hapLbl').click(); } catch(e){}
+  }
+
   /* ---------- 点击 ---------- */
   function onTap(e) {
     const t = (e && e.timeStamp) ? e.timeStamp : performance.now();
@@ -169,7 +177,7 @@
     if (taps.length > MAX_TAPS) taps.shift();
     beatFX(e);
     ecgEvents.push(performance.now());
-    if (vibOn && navigator.vibrate) navigator.vibrate(12);
+    buzz(12);
     hint.classList.add('hide');
     update();
     if (sync) restartSync();
@@ -269,7 +277,7 @@
     syncTimer = setTimeout(()=>{
       if (!sync) return;
       beatFX(null); ecgEvents.push(performance.now());
-      if (vibOn && navigator.vibrate) navigator.vibrate(8);
+      buzz(8);
       scheduleSync();
     }, 60000/target);
   }
@@ -300,3 +308,4 @@
 </script>
 </body>
 </html>
+
