@@ -47,6 +47,8 @@
   button:active{transform:scale(.96)}
   button.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 22px rgba(255,61,104,.35)}
   button.stop{background:rgba(248,113,113,.22);color:var(--bad);box-shadow:none}
+  .chips{display:flex;gap:8px;justify-content:center;margin-top:6px}.chip{flex:none;padding:4px 14px;font-size:12px;font-weight:500;border-radius:99px;background:rgba(255,255,255,.08);color:var(--dim)}.chip.on{background:rgba(255,61,104,.25);color:var(--fg)}
+  #diag{font-size:10px;color:#5d4d55;text-align:center;min-height:13px;margin-top:2px}
   #note{text-align:center;color:#6f5d66;font-size:11px;padding:0 20px calc(var(--safe-b) + 8px)}
 </style>
 </head>
@@ -56,10 +58,12 @@
 <div class="bpmWrap">
   <div id="bpm" class="dim">--</div>
   <div class="unit">BPM</div>
+  <div class="chips"><button class="chip" id="cHalf">数字偏大？÷2</button><button class="chip" id="cDouble">偏小？×2</button></div>
   <div id="msg">点「开始」，把手机底部（麦克风位置）贴在左胸心口，保持安静、轻轻呼吸</div>
 </div>
 
 <div id="waveWrap"><canvas id="wave"></canvas></div>
+<div id="diag"></div>
 
 <main>
   <div class="heartBox">
@@ -192,13 +196,19 @@ class Analyzer {
     let pick = null;
     for (const c of cands) if (c.score >= 0.95 * bestS) { pick = c; break; }   // 分数几乎相同才取更短的周期（避免把两倍周期当心跳），否则取得分最高者（避免把咚-嗒间隔当心跳）
     if (!pick) { this._bad(); return; }
+    let autoHalved = false;
+    if (60 * ER / pick.period > 115) {   // 静息心率很少超过 115：若存在约两倍周期、得分接近的候选，多半是把「咚」「嗒」各数了一次，折半
+      const half = cands.find(c => Math.abs(c.period / (2 * pick.period) - 1) < 0.08 && c.score >= 0.6 * pick.score);
+      if (half) { pick = half; autoHalved = true; }
+    }
+    const top = [...cands].sort((p, q) => q.score - p.score).slice(0, 3).map(c => ({ bpm: 60 * ER / c.period, score: c.score }));
     const conf = Math.max(0, Math.min(1, pick.score)), bpm = 60 * ER / pick.period;
     if (conf < 0.2 || bpm < 38 || bpm > 205) { this._bad(); return; }
     this.hist.push(bpm); if (this.hist.length > 7) this.hist.shift();
     const s = [...this.hist].sort((p, q) => p - q), med = s[s.length >> 1];
     const rc = this.hist.slice(-5), spread = (Math.max(...rc) - Math.min(...rc)) / med;   // 最近几次估计要一致，才算「已锁定」
     this.lastGood = n;
-    this.res = { status: (conf >= 0.35 && this.hist.length >= 4 && spread < 0.08) ? 'ok' : 'weak', bpm: med, conf, progress: 1 };
+    this.res = { status: (conf >= 0.35 && this.hist.length >= 4 && spread < 0.08) ? 'ok' : 'weak', bpm: med, conf, progress: 1, autoHalved, cands: top };
   }  _bad() {
     if (this.n - this.lastGood > this.ER * 4) { this.hist.length = 0; this.res = { status: 'noisy', bpm: 0, conf: 0, progress: 1 }; }
     else this.res = Object.assign({}, this.res, { status: 'weak', conf: Math.min(this.res.conf, 0.25) });
@@ -209,7 +219,7 @@ class Analyzer {
 (() => {
   const $ = id => document.getElementById(id);
   const bpmEl = $('bpm'), msgEl = $('msg'), tagEl = $('tag'), heart = $('heart'), cv = $('wave'), cx = cv.getContext('2d');
-  let ctx = null, stream = null, node = null, an = null, running = false, wake = null, t0 = 0, shown = 0;
+  let mult = 1, ctx = null, stream = null, node = null, an = null, running = false, wake = null, t0 = 0, shown = 0;
 
   function setTag(t, c) { tagEl.textContent = t; tagEl.className = c || ''; }
   function setMsg(t) { msgEl.textContent = t; }
@@ -282,7 +292,7 @@ class Analyzer {
 
   function ui() {
     if (running && an) {
-      const r = an.res, sec = Math.round((performance.now() - t0) / 1000);
+      const r = an.res, sec = Math.round((performance.now() - t0) / 1000), d = r.bpm * mult;
       $('sCnt').textContent = an.beatCount; $('sTime').textContent = sec + 's';
       const q = Math.round(r.conf * 100); $('sQ').textContent = r.status === 'warmup' ? '--' : q + '%';
       $('qb').style.width = (r.status === 'warmup' ? r.progress * 100 : q) + '%';
@@ -291,15 +301,19 @@ class Analyzer {
       else if (r.status === 'quiet') { setTag('没声音', 'bad'); setMsg('几乎听不到声音。把手机底部贴紧皮肤，或检查麦克风有没有被手指挡住、有没有权限'); bpmEl.className = 'dim'; }
       else if (r.status === 'noisy') { setTag('噪音大', 'bad'); setMsg('没找到规律的心跳。请换个安静的地方，屏住呼吸几秒，手机别移动，贴紧心口再试'); bpmEl.className = 'dim'; }
       else if (r.status === 'weak') { setTag('信号弱', 'mid'); setMsg('有点不确定，数字仅供参考。再贴紧一点、保持安静会更准'); bpmEl.className = 'dim'; }
-      else { setTag('已锁定', 'good'); setMsg(r.bpm < 60 ? '较慢（放松或运动员常见）' : r.bpm <= 100 ? '静息心率正常范围 (60–100)' : r.bpm <= 140 ? '偏快（运动后或紧张时常见）' : '很快，先休息一会再测'); bpmEl.className = ''; }
-      if (r.bpm > 0) { shown += (r.bpm - shown) * (shown ? 0.2 : 1); bpmEl.textContent = Math.round(shown); }
+      else { setTag('已锁定', 'good'); setMsg((r.autoHalved && mult === 1 ? '已自动折半（读数偏快时常是把两声当成一次）· ' : '') + (d < 60 ? '较慢（放松或运动员常见）' : d <= 100 ? '静息心率正常范围 (60–100)' : d <= 140 ? '偏快（运动后或紧张时常见）' : '很快，先休息一会再测')); bpmEl.className = ''; }
+      if (r.bpm > 0) { shown += (d - shown) * (shown ? 0.2 : 1); bpmEl.textContent = Math.round(shown); }
       else { bpmEl.textContent = '--'; shown = 0; }
+      diag.textContent = r.cands ? '候选 ' + r.cands.map(c => Math.round(c.bpm) + '(' + c.score.toFixed(2) + ')').join(' / ') + (r.autoHalved ? ' · 已折半' : '') + (mult !== 1 ? ' · 手动 ×' + mult : '') : '';
     }
     drawWave(); requestAnimationFrame(ui);
   }
   ui();
 
   $('bGo').onclick = () => running ? stop() : start();
+  const chipSet = () => { $('cHalf').classList.toggle('on', mult === 0.5); $('cDouble').classList.toggle('on', mult === 2); };
+  $('cHalf').onclick = () => { mult = mult === 0.5 ? 1 : 0.5; shown = 0; chipSet(); };
+  $('cDouble').onclick = () => { mult = mult === 2 ? 1 : 2; shown = 0; chipSet(); };
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('visibilitychange', () => { if (document.hidden && running) stop(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
