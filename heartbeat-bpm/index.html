@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0710">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="心跳BPM">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>心跳 BPM</title>
+<style>
+  :root{
+    --bg:#0b0710; --fg:#fff1f4; --dim:#9b8791; --accent:#ff3d68; --accent2:#ff8a5c; --ok:#4ade80; --warn:#fbbf24;
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
+  body{display:flex;flex-direction:column;
+    background:
+      radial-gradient(120% 70% at 50% 45%, rgba(255,61,104,var(--glow,.16)), transparent 60%),
+      var(--bg);
+    transition:background .3s}
+  header{padding:calc(var(--safe-t) + 14px) 20px 0;display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--dim)}
+  header b{color:var(--fg);font-size:16px;letter-spacing:.5px}
+  #stateTag{padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.07);font-size:12px;transition:.3s}
+  #stateTag.good{background:rgba(74,222,128,.16);color:var(--ok)}
+  #stateTag.mid{background:rgba(251,191,36,.16);color:var(--warn)}
+
+  .bpmWrap{text-align:center;margin-top:10px}
+  #bpm{font-size:92px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;
+    background:linear-gradient(180deg,#fff,#ffb3c2);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 22px rgba(255,61,104,.45));transition:transform .15s}
+  #bpm.bump{transform:scale(1.06)}
+  .unit{font-size:15px;color:var(--dim);letter-spacing:4px;margin-top:2px}
+  #zone{margin-top:8px;font-size:14px;color:var(--dim);min-height:20px}
+
+  #ecgWrap{height:84px;margin:8px 0 0;position:relative}
+  #ecg{width:100%;height:100%;display:block}
+
+  main{flex:1;position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
+  #pad{position:absolute;inset:0}
+  .heartBox{position:relative;width:min(62vw,300px);aspect-ratio:1;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .ring{position:absolute;inset:8%;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none}
+  .ring.go{animation:ring .9s ease-out forwards}
+  @keyframes ring{0%{transform:scale(.7);opacity:.75}100%{transform:scale(1.9);opacity:0}}
+  #heart{width:76%;height:76%;filter:drop-shadow(0 0 28px rgba(255,61,104,.55));transform-origin:50% 55%;transition:transform .12s cubic-bezier(.2,1.6,.4,1)}
+  #heart.beat{animation:beat .42s cubic-bezier(.2,.9,.3,1.2)}
+  @keyframes beat{0%{transform:scale(1)}18%{transform:scale(1.2)}36%{transform:scale(.97)}54%{transform:scale(1.09)}100%{transform:scale(1)}}
+  #hint{position:absolute;bottom:6%;left:0;right:0;text-align:center;color:var(--dim);font-size:14px;pointer-events:none;transition:opacity .4s}
+  #hint.hide{opacity:0}
+  .float{position:absolute;pointer-events:none;font-size:22px;animation:fl 1.2s ease-out forwards}
+  @keyframes fl{0%{transform:translateY(0) scale(.6);opacity:.9}100%{transform:translateY(-110px) scale(1.2);opacity:0}}
+
+  .stats{display:flex;gap:10px;padding:0 16px;margin-bottom:10px}
+  .card{flex:1;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:10px 6px;text-align:center}
+  .card small{display:block;color:var(--dim);font-size:11px;margin-bottom:3px}
+  .card span{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+
+  footer{padding:0 16px calc(var(--safe-b) + 14px);display:flex;gap:10px}
+  button{flex:1;border:0;border-radius:16px;padding:14px;font-size:16px;font-weight:600;color:var(--fg);background:rgba(255,255,255,.09);font-family:inherit;transition:transform .1s,background .2s}
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 22px rgba(255,61,104,.35)}
+  button.on{background:rgba(74,222,128,.2);color:var(--ok)}
+  #note{text-align:center;color:#6f5d66;font-size:11px;padding:0 20px calc(var(--safe-b) + 8px)}
+</style>
+</head>
+<body>
+<header>
+  <b>心跳 BPM</b>
+  <span id="stateTag">点击开始</span>
+</header>
+
+<div class="bpmWrap">
+  <div id="bpm">--</div>
+  <div class="unit">BPM</div>
+  <div id="zone">一只手放在胸口，另一只手跟着心跳点屏幕</div>
+</div>
+
+<div id="ecgWrap"><canvas id="ecg"></canvas></div>
+
+<main>
+  <div id="pad"></div>
+  <div class="heartBox">
+    <div class="ring" id="r1"></div><div class="ring" id="r2"></div>
+    <svg id="heart" viewBox="0 0 100 90">
+      <defs>
+        <linearGradient id="hg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ff7a9a"/><stop offset="1" stop-color="#e0113f"/>
+        </linearGradient>
+        <radialGradient id="hs" cx=".3" cy=".25" r=".5">
+          <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <path d="M50 86C20 62 4 46 4 28 4 14 15 4 28 4c9 0 17 5 22 13C55 9 63 4 72 4c13 0 24 10 24 24 0 18-16 34-46 58z" fill="url(#hg)"/>
+      <path d="M50 86C20 62 4 46 4 28 4 14 15 4 28 4c9 0 17 5 22 13C55 9 63 4 72 4c13 0 24 10 24 24 0 18-16 34-46 58z" fill="url(#hs)"/>
+    </svg>
+  </div>
+  <div id="hint">跟着心跳，在屏幕任意位置点击</div>
+</main>
+
+<div class="stats">
+  <div class="card"><small>平均</small><span id="sAvg">--</span></div>
+  <div class="card"><small>稳定度</small><span id="sStab">--</span></div>
+  <div class="card"><small>已点击</small><span id="sCnt">0</span></div>
+  <div class="card"><small>上次结果</small><span id="sLast">--</span></div>
+</div>
+
+<footer>
+  <button id="bReset">重置</button>
+  <button id="bSync" class="primary">同步节拍</button>
+  <button id="bVib">震动</button>
+</footer>
+<div id="note">仅供参考，不能替代医疗设备。</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const bpmEl = $('bpm'), zoneEl = $('zone'), tagEl = $('stateTag'), hint = $('hint'), heart = $('heart');
+  const MAX_TAPS = 12, GAP_RESET = 2000;      // 超过 2 秒没点 → 视为新一轮（对应 <30 BPM，不现实）
+  let taps = [], shown = 0, target = 0, vibOn = true, sync = false, syncTimer = null, lastResult = null;
+  const ecgEvents = [];                        // 心电图上的尖峰时间点
+
+  try { lastResult = JSON.parse(localStorage.getItem('hb_last') || 'null'); } catch(e){}
+  if (lastResult) $('sLast').textContent = lastResult.bpm;
+
+  /* ---------- 计算 ---------- */
+  function calc() {
+    if (taps.length < 3) return null;            // 至少 3 下（2 个间隔）才出数，避免第一下停顿造成乱跳
+    const iv = [];
+    for (let i = 1; i < taps.length; i++) iv.push(taps[i] - taps[i-1]);
+    const sorted = [...iv].sort((a,b)=>a-b);
+    const med = sorted[Math.floor(sorted.length/2)];
+    const good = iv.filter(v => v > med*0.6 && v < med*1.6);   // 剔除明显漏点/多点
+    const use = good.length ? good : iv;
+    const mean = use.reduce((a,b)=>a+b,0)/use.length;
+    const sd = Math.sqrt(use.reduce((a,b)=>a+(b-mean)**2,0)/use.length);
+    return { bpm: 60000/mean, stab: Math.max(0, 1 - sd/mean*2.5), n: taps.length };
+  }
+
+  function zoneText(b){
+    if (b < 40) return '偏低，再多点几下确认一下';
+    if (b < 60) return '较慢（运动员或放松时常见）';
+    if (b <= 100) return '静息心率正常范围 (60–100)';
+    if (b <= 140) return '偏快（运动后或紧张时常见）';
+    return '很快，先休息一会再测';
+  }
+
+  /* ---------- 点击 ---------- */
+  function onTap(e) {
+    const t = (e && e.timeStamp) ? e.timeStamp : performance.now();
+    if (taps.length) {
+      const gap = t - taps[taps.length-1];
+      let fresh = gap > GAP_RESET;
+      if (!fresh && taps.length >= 4) {            // 已有稳定节奏时，间隔突然超过正常的 2.8 倍 → 中途停过，重新开始
+        const iv = []; for (let i = 1; i < taps.length; i++) iv.push(taps[i]-taps[i-1]);
+        iv.sort((a,b)=>a-b);
+        if (gap > iv[Math.floor(iv.length/2)] * 2.8) fresh = true;
+      }
+      if (fresh) {
+        if (taps.length >= 4) saveResult();
+        taps = [];
+      }
+    }
+    taps.push(t);
+    if (taps.length > MAX_TAPS) taps.shift();
+    beatFX(e);
+    ecgEvents.push(performance.now());
+    if (vibOn && navigator.vibrate) navigator.vibrate(12);
+    hint.classList.add('hide');
+    update();
+    if (sync) restartSync();
+  }
+
+  function update() {
+    const r = calc();
+    $('sCnt').textContent = taps.length;
+    if (!r) { tagEl.textContent = taps.length === 1 ? '继续点…' : '再点一下'; tagEl.className=''; return; }
+    target = r.bpm;
+    $('sAvg').textContent = Math.round(r.bpm);
+    $('sStab').textContent = Math.round(r.stab*100) + '%';
+    zoneEl.textContent = zoneText(r.bpm);
+    if (r.n < 5) { tagEl.textContent = '测量中…'; tagEl.className='mid'; }
+    else if (r.stab > .8) { tagEl.textContent = '节奏稳定'; tagEl.className='good'; }
+    else { tagEl.textContent = '继续点，更准'; tagEl.className='mid'; }
+    bpmEl.classList.add('bump'); setTimeout(()=>bpmEl.classList.remove('bump'),150);
+  }
+
+  function saveResult() {
+    const r = calc(); if (!r) return;
+    lastResult = { bpm: Math.round(r.bpm), t: Date.now() };
+    try { localStorage.setItem('hb_last', JSON.stringify(lastResult)); } catch(e){}
+    $('sLast').textContent = lastResult.bpm;
+  }
+
+  /* ---------- 动画 ---------- */
+  function beatFX(e) {
+    heart.classList.remove('beat'); void heart.getBoundingClientRect(); heart.classList.add('beat');
+    ['r1','r2'].forEach((id,i)=>{
+      const el = $(id); el.classList.remove('go'); void el.offsetWidth;
+      el.style.animationDelay = (i*0.12)+'s'; el.classList.add('go');
+    });
+    document.body.style.setProperty('--glow', .38);
+    setTimeout(()=>document.body.style.setProperty('--glow', .16), 140);
+    if (e && e.clientX != null) {
+      const f = document.createElement('div'); f.className='float'; f.textContent='♥';
+      f.style.color = '#ff5a7e'; f.style.left = (e.clientX-10)+'px'; f.style.top = (e.clientY-10)+'px';
+      document.body.appendChild(f); setTimeout(()=>f.remove(),1200);
+    }
+  }
+
+  // 数字平滑滚动
+  (function loop(){
+    if (target) {
+      shown += (target - shown) * 0.18;
+      if (Math.abs(target-shown) < .05) shown = target;
+      bpmEl.textContent = Math.round(shown);
+    }
+    requestAnimationFrame(loop);
+  })();
+
+  /* ---------- 心电图 ---------- */
+  const cv = $('ecg'), cx = cv.getContext('2d');
+  let W=0,H=0,dpr=1;
+  function resize(){
+    dpr = window.devicePixelRatio||1; const b = cv.getBoundingClientRect();
+    W=b.width; H=b.height; cv.width=W*dpr; cv.height=H*dpr; cx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', resize); resize();
+  const SPEED = 110;            // px / 秒
+  function spike(dt){            // dt: 距离尖峰的像素偏移（>=0 表示在尖峰左侧）
+    // 近似 P-QRS-T 波形
+    const x = dt;
+    const g = (c,w,a)=>a*Math.exp(-((x-c)**2)/(2*w*w));
+    return g(0,3,1) - g(-5,2,.25) - g(5,2,.3) + g(-22,6,.12) + g(26,8,.2) + g(-14,3,0);
+  }
+  function drawECG(){
+    const now = performance.now();
+    cx.clearRect(0,0,W,H);
+    const mid = H*.55, amp = H*.42;
+    cx.lineWidth = 2.2; cx.lineJoin='round'; cx.lineCap='round';
+    const grad = cx.createLinearGradient(0,0,W,0);
+    grad.addColorStop(0,'rgba(255,61,104,0)'); grad.addColorStop(.6,'rgba(255,61,104,.9)'); grad.addColorStop(1,'#ff9bb0');
+    cx.strokeStyle = grad; cx.shadowColor='rgba(255,61,104,.8)'; cx.shadowBlur=8;
+    cx.beginPath();
+    while (ecgEvents.length && (now-ecgEvents[0])/1000*SPEED > W+60) ecgEvents.shift();
+    for (let px=0; px<=W; px+=2) {
+      // 屏幕右端 = 现在
+      let y = 0;
+      for (const ev of ecgEvents) {
+        const evX = W - (now-ev)/1000*SPEED;
+        y += spike(px-evX);
+      }
+      const yy = mid - y*amp + Math.sin((px+now/20)/9)*0.4;
+      px===0 ? cx.moveTo(px,yy) : cx.lineTo(px,yy);
+    }
+    cx.stroke();
+    requestAnimationFrame(drawECG);
+  }
+  drawECG();
+
+  /* ---------- 同步节拍：按算出的 BPM 自动跳动 ---------- */
+  function restartSync(){ clearTimeout(syncTimer); scheduleSync(); }
+  function scheduleSync(){
+    if (!sync || !target) return;
+    syncTimer = setTimeout(()=>{
+      if (!sync) return;
+      beatFX(null); ecgEvents.push(performance.now());
+      if (vibOn && navigator.vibrate) navigator.vibrate(8);
+      scheduleSync();
+    }, 60000/target);
+  }
+
+  /* ---------- 绑定 ---------- */
+  $('pad').addEventListener('pointerdown', e => { e.preventDefault(); onTap(e); });
+  $('bReset').onclick = () => {
+    if (taps.length>=4) saveResult();
+    taps=[]; target=0; shown=0; bpmEl.textContent='--';
+    ['sAvg','sStab'].forEach(i=>$(i).textContent='--'); $('sCnt').textContent=0;
+    tagEl.textContent='点击开始'; tagEl.className=''; zoneEl.textContent='一只手放在胸口，另一只手跟着心跳点屏幕';
+    hint.classList.remove('hide'); sync=false; $('bSync').classList.remove('on'); $('bSync').textContent='同步节拍'; clearTimeout(syncTimer);
+  };
+  $('bSync').onclick = () => {
+    if (!target) { tagEl.textContent='先点几下再同步'; return; }
+    sync = !sync;
+    $('bSync').classList.toggle('on', sync);
+    $('bSync').textContent = sync ? '同步中…' : '同步节拍';
+    sync ? scheduleSync() : clearTimeout(syncTimer);
+  };
+  $('bVib').onclick = () => { vibOn=!vibOn; $('bVib').classList.toggle('on',vibOn); $('bVib').textContent = vibOn?'震动 开':'震动 关'; };
+  $('bVib').classList.add('on'); $('bVib').textContent='震动 开';
+  document.addEventListener('contextmenu', e=>e.preventDefault());
+  document.addEventListener('gesturestart', e=>e.preventDefault());
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
