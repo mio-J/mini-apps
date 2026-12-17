@@ -58,6 +58,17 @@ a{color:inherit;text-decoration:none}
 .cat img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s;display:block}
 .cat img.ok{opacity:1}
 .cat span{display:block;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 阅读器：翻页 / 连续滚动 */
+.reader.paged #rbody{position:absolute;inset:0}
+.pager{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.track{display:flex;height:100%;will-change:transform}
+.slide{flex:none;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.slide img{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;pointer-events:none}
+.card2{text-align:center;color:var(--dim);display:flex;flex-direction:column;gap:12px;align-items:center;padding:20px;font-size:14px}
+.card2 b{color:var(--fg);font-weight:500;font-size:16px}
+.chdiv{padding:26px 16px;text-align:center;color:var(--dim);font-size:14px;background:#0a0a0a;border-top:1px solid rgba(255,255,255,.06);border-bottom:1px solid rgba(255,255,255,.06)}
+.sent{height:1px}
+.rpanel{max-height:62vh;overflow-y:auto}
 /* 线路测速 */
 .linebox{margin:0 14px 4px;padding:10px 12px;border-radius:14px;background:var(--card);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
 .linebox>span{color:var(--dim)}
@@ -150,8 +161,8 @@ a{color:inherit;text-decoration:none}
 .rpanel.on{display:block}
 .rpanel h4{margin:0 0 8px;font-size:13px;color:var(--dim);font-weight:500}
 .rpanel .chips{padding:0;margin-bottom:12px}
-.pg{display:block;width:100%;min-height:50vh;background:#111;margin:0;aspect-ratio:3/4}
-.pg.ok{aspect-ratio:auto;min-height:0;background:none}
+.pg{display:block;width:100%;min-height:50vh;background:#111;margin:0;aspect-ratio:3/4;opacity:0;transition:opacity .25s}
+.pg.ok{aspect-ratio:auto;min-height:0;background:none;opacity:1}
 .pgw{position:relative}
 .pgw .rt{position:absolute;inset:0;display:none;place-items:center;background:#111;color:var(--dim);font-size:14px;cursor:pointer}
 .pgw.bad .rt{display:grid}
@@ -187,7 +198,10 @@ const store = {
 const S = {
   token: store.get('token', ''),
   proxy: store.get('proxy', ''),
-  line: store.get('line', 'mirror'),   // mirror 镜像 | official 官方
+  line: store.get('line2', 'official'),   // official 官方(经代理) | mirror 镜像
+  tap: store.get('tap', 'next'),          // next 点击翻下一页 | menu 仅呼出菜单
+  anim: store.get('anim', true),
+  wake: store.get('wake', true),
   channel: store.get('channel', '2'),
   quality: store.get('quality', 'original'),
   mode: store.get('mode', 'scroll'),   // scroll | ltr | rtl
@@ -201,8 +215,9 @@ function toast(msg, ms = 2200) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ============ Pica API ============ */
-const LINES = { mirror: 'https://picaapi.go2778.com', official: 'https://picaapi.picacomic.com' };
-const lineBase = () => S.proxy ? S.proxy.replace(/\/+$/, '') : (LINES[S.line] || LINES.mirror);
+const PROXY_DEFAULT = 'https://pica-proxy.2691501851.workers.dev';   // 转发到官方 picaapi.picacomic.com，并补上服务器要求的 UA
+const LINES = { official: PROXY_DEFAULT, mirror: 'https://picaapi.go2778.com' };
+const lineBase = () => S.proxy ? S.proxy.replace(/\/+$/, '') : (LINES[S.line] || LINES.official);
 const API_KEY = 'C69BAF41DA5ABD1FFEDC6D2FEA56B';
 const HMAC_KEY = '~d}$Q7$eIni=V)9\\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn';
 const enc = new TextEncoder();
@@ -231,7 +246,6 @@ async function api(path, { method = 'GET', body, auth = true, base: baseOv, quie
     };
     if (body !== undefined) headers['content-type'] = 'application/json; charset=UTF-8';
     if (auth && S.token) headers.authorization = S.token;
-    if (base === LINES.official) headers['user-agent'] = 'okhttp/3.8.1';   // 官方域名要求；部分浏览器会忽略
     let res;
     try {
       res = await fetch(base + '/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: timeout ? AbortSignal.timeout(timeout) : undefined });
@@ -244,7 +258,7 @@ async function api(path, { method = 'GET', body, auth = true, base: baseOv, quie
     if (res.status >= 500 && attempt < 1 && !quiet) { await sleep(800); continue; }
     const code = j && j.code || res.status;
     if (res.status === 401 && auth && S.token && !quiet) { onAuthLost(); throw new ApiError('登录已过期，请重新登录', 401, 'expired'); }
-    if (res.status === 401) throw new ApiError('服务器拒绝了请求，请在「网络设置」里切换到「镜像」线路', 401, 'blocked');
+    if (res.status === 401) throw new ApiError('服务器拒绝了请求，请换一条线路再试', 401, 'blocked');
     throw new ApiError((j && j.message) || ('请求失败 ' + res.status), res.status, code);
   }
 }
@@ -443,7 +457,7 @@ function LoginView(el) {
     <div class="err" id="lerr"></div>
     <button class="btn pri" type="submit">登录</button>
     <details id="adv"><summary>网络设置（登录失败时展开）</summary>
-      <p class="hint">高级：自建代理（<code>worker.js</code>）地址，填写后优先使用，留空即可。</p>
+      <p class="hint">官方线路经内置的 Cloudflare 代理转发到哔咔官方；镜像线路是第三方域名，账号会经过对方服务器。高级：填写自建代理地址可覆盖线路选择，留空即可。</p>
       <input class="input" name="proxy" placeholder="代理地址，如 https://xxx.workers.dev" value="${esc(S.proxy)}">
     </details>
     <p class="hint">需要已有账号；本应用不保存密码，仅在本机保存登录凭证。</p>
@@ -466,7 +480,7 @@ function LoginView(el) {
   lines.onclick = e => {
     if (e.target.closest('#spd')) { speedTest(); return; }
     const b = e.target.closest('[data-l]'); if (!b) return;
-    S.line = b.dataset.l; store.set('line', S.line); drawLines();
+    S.line = b.dataset.l; store.set('line2', S.line); drawLines();
   };
   f.proxy.oninput = drawLines;
   drawLines(); speedTest();
@@ -498,7 +512,7 @@ async function getCats(onUpdate) {
   return catsCache;
 }
 /* ---- 线路测速 ---- */
-const LINE_NAMES = { mirror: '镜像（国内）', official: '官方（需代理）' };
+const LINE_NAMES = { official: '官方（代理）', mirror: '镜像（第三方）' };
 async function pingLine(name) {
   const base = LINES[name]; let best = null, blocked = false, fast = false;
   for (let i = 0; i < 2; i++) {   // 第 1 次含 TLS 握手，取两次中较快的
@@ -511,7 +525,7 @@ async function pingLine(name) {
     }
     const ms = Math.round(performance.now() - t0); best = best == null ? ms : Math.min(best, ms);
   }
-  return best != null ? best : (blocked || fast ? '浏览器无法直连' : '超时');
+  return best != null ? best : (blocked || fast ? '无法连接' : '超时');
 }
 function msClass(v) { return typeof v !== 'number' ? 'r' : v < 400 ? 'g' : v < 1000 ? 'y' : 'r'; }
 function HomeView(el) {
@@ -753,220 +767,351 @@ function DetailView(el, id) {
 }
 
 /* ============ 阅读器 ============ */
-function ReaderView(el, id, order, q) {
+function ReaderView(el, id, order0, q) {
   el.classList.add('reader');
   el.style.background = '#000';
-  el.innerHTML = `<div id="rbody"></div>`;
-  // 工具条挂在 body 上，销毁时一并移除
-  const top = document.createElement('div'); top.className = 'rb top2';
-  top.innerHTML = `<button class="ib" data-back>‹</button><b id="rt">加载中…</b><em id="rc"></em>`;
-  const bot = document.createElement('div'); bot.className = 'rb bot2';
-  bot.innerHTML = `<button class="ib" id="pv">⏮</button><input type="range" id="sl" min="1" max="1" value="1"><button class="ib" id="nx">⏭</button><button class="ib" id="st">⚙</button>`;
-  const panel = document.createElement('div'); panel.className = 'rpanel';
-  panel.innerHTML = `<h4>阅读方式</h4><div class="chips" id="pm">
-      <button class="chip" data-m="scroll">上下滚动</button><button class="chip" data-m="ltr">左右翻页</button><button class="chip" data-m="rtl">右左翻页（日漫）</button></div>
-    <h4>画质（下次进入章节生效）</h4><div class="chips" id="pqq">
-      <button class="chip" data-qq="original">原图</button><button class="chip" data-qq="high">高</button><button class="chip" data-qq="medium">中</button><button class="chip" data-qq="low">低</button></div>`;
-  document.body.append(top, bot, panel);
+  el.innerHTML = '<div id="rbody"></div>';
   const body = $('#rbody', el);
-  let eps = [], epIdx = -1, imgs = [], total = 0, cur = 0, mode = S.mode, destroyed = false, uiHidden = false;
-  let io = null, saveT = 0, startPage = Math.max(0, +q.get('p') || 0), scrolledToStart = false;
-  const alive = () => !destroyed;
+  const mk = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
+  const top = mk('rb top2', '<button class="ib" data-back>‹</button><b id="rt">加载中…</b><em id="rc"></em>');
+  const bot = mk('rb bot2', '<button class="ib" id="pv">⏮</button><input type="range" id="sl" min="1" max="1" value="1"><button class="ib" id="nx">⏭</button><button class="ib" id="st">⚙</button>');
+  const panel = mk('rpanel', `
+    <h4>阅读方式</h4><div class="chips" data-k="mode">
+      <button class="chip" data-v="scroll">上下滚动（连续）</button><button class="chip" data-v="ltr">左右翻页</button><button class="chip" data-v="rtl">右左翻页（日漫）</button></div>
+    <h4>点击屏幕</h4><div class="chips" data-k="tap">
+      <button class="chip" data-v="next">翻下一页</button><button class="chip" data-v="menu">仅呼出菜单</button></div>
+    <h4>动画</h4><div class="chips" data-k="anim"><button class="chip" data-v="1">开</button><button class="chip" data-v="0">关</button></div>
+    <h4>阅读时屏幕常亮</h4><div class="chips" data-k="wake"><button class="chip" data-v="1">开</button><button class="chip" data-v="0">关</button></div>
+    <h4>画质（下次进入章节生效）</h4><div class="chips" data-k="quality">
+      <button class="chip" data-v="original">原图</button><button class="chip" data-v="high">高</button><button class="chip" data-v="medium">中</button><button class="chip" data-v="low">低</button></div>`);
+  document.body.append(top, bot, panel);
+  const sl = $('#sl', bot);
+
+  let eps = [], comicMeta = null, destroyed = false, uiHidden = false, mode = S.mode;
+  let chap = null, cur = 0;
+  const chapCache = new Map();
+  const startPage = Math.max(0, +q.get('p') || 0);
+  const epIdxOf = ord => eps.findIndex(e => e.order === ord);
+  const hasNext = () => chap && chap.epIdx < eps.length - 1;
+  const hasPrev = () => chap && chap.epIdx > 0;
+  const total = () => chap ? (chap.total || chap.urls.length) : 0;
   const showUI = v => { uiHidden = !v; top.classList.toggle('hid', !v); bot.classList.toggle('hid', !v); if (!v) panel.classList.remove('on'); };
 
+  /* ---------- 章节数据：分页拉取图片地址，可被滚动/翻页两种模式共用 ---------- */
+  function getChapter(ord) {
+    let c = chapCache.get(ord); if (c) return c;
+    const epIdx = epIdxOf(ord);
+    c = { order: ord, epIdx, title: eps[epIdx].title, urls: [], total: 0, pages: 1, done: false, failed: false, ls: [] };
+    const emit = () => c.ls.slice().forEach(f => f());
+    const add = d => d.pages.docs.forEach(x => c.urls.push(thumbUrl(x.media)));
+    c.first = (async () => {
+      const d = await apiC(`comics/${id}/order/${ord}/pages?page=1`, { ttl: 30 * 60e3 });
+      c.total = d.pages.total || d.pages.docs.length; c.pages = d.pages.pages || 1;
+      add(d); if (c.pages <= 1) c.done = true; emit(); return c;
+    })();
+    c.first.then(async () => {
+      for (let p = 2; p <= c.pages && !destroyed; p++) {
+        let d;
+        for (let t = 0; t < 3 && !d; t++) { try { d = await apiC(`comics/${id}/order/${ord}/pages?page=${p}`, { ttl: 30 * 60e3 }); } catch (e) { if (t === 2) toast('部分页面加载失败：' + e.message); else await sleep(800); } }
+        if (!d) { c.failed = true; break; }
+        add(d); emit();
+      }
+      c.done = true; emit();
+    }, () => {});
+    c.first.catch(() => chapCache.delete(ord));
+    chapCache.set(ord, c); return c;
+  }
+
+  /* ---------- 通用：进度、界面 ---------- */
+  let saveT = 0;
+  function updateUI() {
+    if (!chap) return;
+    const T = total(), p = Math.max(0, Math.min(cur, T - 1));
+    $('#rt', top).textContent = `${comicMeta ? comicMeta.title : ''} · ${chap.title}`;
+    $('#rc', top).textContent = T ? `${p + 1} / ${T}` : '';
+    sl.max = T || 1; sl.value = p + 1;
+  }
   function save() {
     clearTimeout(saveT);
-    saveT = setTimeout(() => {
-      if (!comicMeta || epIdx < 0) return;
-      Hist.save({ id, title: comicMeta.title, thumb: comicMeta.thumb, ep: order, epTitle: eps[epIdx]?.title, page: cur });
-    }, 400);
+    saveT = setTimeout(doSave, 500);
   }
-  let comicMeta = null;
-  function setCur(i) {
-    cur = Math.max(0, Math.min(i, Math.max(total, imgs.length) - 1));
-    $('#rc', top).textContent = `${cur + 1} / ${total || imgs.length}`;
-    $('#sl', bot).value = cur + 1;
-    save();
+  function doSave() {
+    if (!comicMeta || !chap) return;
+    Hist.save({ id, title: comicMeta.title, thumb: comicMeta.thumb, ep: chap.order, epTitle: chap.title, page: Math.max(0, Math.min(cur, total() - 1)) });
   }
+  function gotoEp(d) { const e = eps[chap.epIdx + d]; if (e) nav(`#/read/${id}/${e.order}`, true); }
 
-  /* --- 滚动模式 --- */
-  function buildScroll() {
-    body.innerHTML = ''; el.classList.remove('paged');
-    body.style.cssText = '';
-    if (io) io.disconnect();
-    io = new IntersectionObserver(es => {
-      for (const e of es) if (e.isIntersecting) { const i = +e.target.dataset.i; if (scrolledToStart) setCur(i); }
-    }, { root: el, rootMargin: '-45% 0px -45% 0px' });
-    imgs.forEach((_, i) => appendScroll(i));
-    appendEnd();
+  /* ---------- 模式一：上下连续滚动（章节自动衔接） ---------- */
+  let io = null, sentIO = null, sentVisible = false, sections = [], extending = false, tracking = false, endbox = null;
+  function teardown() {
+    if (io) io.disconnect(); if (sentIO) sentIO.disconnect(); io = sentIO = null;
+    sections.forEach(s => { const i = s.c.ls.indexOf(s.grow); if (i >= 0) s.c.ls.splice(i, 1); });
+    sections = [];
+    if (P) { const i = chap && chap.ls.indexOf(P.grow); if (i >= 0) chap.ls.splice(i, 1); P = null; }
+    body.innerHTML = ''; sentVisible = false; extending = false; endbox = null;
   }
-  function appendScroll(i) {
-    const w = document.createElement('div'); w.className = 'pgw'; w.dataset.i = i;
-    w.innerHTML = `<img class="pg" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(imgs[i])}" alt=""><div class="rt">加载失败，点按重试</div>`;
-    const im = $('img', w);
+  function buildScroll(c, page) {
+    teardown(); el.classList.remove('paged'); chap = c; cur = page; tracking = false;
+    const sent = document.createElement('div'); sent.className = 'sent'; body.appendChild(sent);
+    endbox = document.createElement('div'); endbox.className = 'endc'; body.appendChild(endbox);
+    io = new IntersectionObserver(onMid, { root: el, rootMargin: '-45% 0px -45% 0px' });
+    sentIO = new IntersectionObserver(es => { sentVisible = es[es.length - 1].isIntersecting; tryExtend(); }, { root: el, rootMargin: '0px 0px 2200px 0px' });
+    sentIO.observe(sent);
+    addSection(c, page);
+    updateUI();
+  }
+  function addSection(c, seekPage) {
+    const sec = document.createElement('section');
+    if (sections.length) sec.insertAdjacentHTML('beforeend', `<div class="chdiv">${esc(c.title)}</div>`);
+    body.insertBefore(sec, $('.sent', body));
+    const s = { c, sec, n: 0, seeked: !seekPage };
+    const grow = () => {
+      if (destroyed) return;
+      for (; s.n < c.urls.length; s.n++) addImg(s, s.n);
+      if (!s.seeked && s.n > seekPage) { s.seeked = true; seek(c, seekPage); }
+      updateEnd(); tryExtend();
+    };
+    s.grow = grow; sections.push(s); c.ls.push(grow);
+    if (!seekPage) tracking = true;
+    grow();
+  }
+  function addImg(s, i) {
+    const w = document.createElement('div'); w.className = 'pgw'; w.dataset.ep = s.c.order; w.dataset.i = i;
+    w.innerHTML = '<img class="pg" decoding="async" referrerpolicy="no-referrer" alt=""><div class="rt">加载失败，点按重试</div>';
+    const im = $('img', w), url = s.c.urls[i];
+    im.loading = 'lazy';
     im.onload = () => { im.classList.add('ok'); w.classList.remove('bad'); };
     im.onerror = () => w.classList.add('bad');
-    $('.rt', w).onclick = e => { e.stopPropagation(); w.classList.remove('bad'); im.src = ''; setTimeout(() => im.src = imgs[i] + (imgs[i].includes('?') ? '&' : '?') + 'r=' + Date.now(), 50); };
-    const end = $('.endc', body);
-    body.insertBefore(w, end);
-    w.firstElementChild.dataset.i = i; w.dataset.i = i;
-    io && io.observe(w);
+    $('.rt', w).onclick = e => { e.stopPropagation(); w.classList.remove('bad'); im.removeAttribute('src'); setTimeout(() => { im.src = url + (url.includes('?') ? '&' : '?') + 'r=' + Date.now(); }, 50); };
+    im.src = url;
+    s.sec.appendChild(w); io.observe(w);
   }
-  function appendEnd() {
-    if ($('.endc', body)) return;
-    const d = document.createElement('div'); d.className = 'endc';
-    d.innerHTML = `<span id="endt">${imgs.length < total ? '加载中…' : '本章完'}</span>`;
-    body.appendChild(d);
-    refreshEnd();
+  function seek(c, page) {
+    const w = body.querySelector(`.pgw[data-ep="${c.order}"][data-i="${page}"]`);
+    if (w) { w.scrollIntoView(); }
+    requestAnimationFrame(() => { tracking = true; });
   }
-  function refreshEnd() {
-    const d = $('.endc', body); if (!d) return;
-    const hasNext = epIdx >= 0 && epIdx < eps.length - 1;
-    d.innerHTML = `<span>${imgs.length < total ? '加载中…' : '本章完'}</span>` +
-      (imgs.length >= total ? (hasNext ? `<button class="btn pri" id="nx2">下一章：${esc(eps[epIdx + 1].title)}</button>` : '<span>已是最新一章</span>') + '<button class="btn" id="bk2">返回详情</button>' : '');
-    const n = $('#nx2', d); if (n) n.onclick = () => gotoEp(1);
-    const b = $('#bk2', d); if (b) b.onclick = back;
+  function onMid(es) {
+    if (!tracking) return;
+    for (const e of es) {
+      if (!e.isIntersecting) continue;
+      const ord = +e.target.dataset.ep, i = +e.target.dataset.i;
+      if (!chap || chap.order !== ord) {
+        chap = chapCache.get(ord);
+        history.replaceState(history.state, '', `#/read/${id}/${ord}`);   // 地址跟随当前章节，刷新/分享都对
+      }
+      cur = i; updateUI(); save();
+    }
   }
-  function scrollToPage(i) {
-    const w = body.querySelector(`.pgw[data-i="${i}"]`);
-    if (w) { w.scrollIntoView(); return true; }
-    return false;
+  function tryExtend() {
+    if (destroyed || mode !== 'scroll' || extending || !sentVisible) return;
+    const last = sections[sections.length - 1];
+    if (!last || !last.c.done || last.n < last.c.urls.length) return;
+    const next = eps[last.c.epIdx + 1]; if (!next) return;
+    extending = true;
+    const nc = getChapter(next.order);
+    nc.first.then(() => { extending = false; if (!destroyed && mode === 'scroll') addSection(nc, 0); },
+      () => { extending = false; updateEnd(true); });
   }
-
-  /* --- 翻页模式 --- */
-  let pagedImg = null;
-  function buildPaged() {
-    if (io) { io.disconnect(); io = null; }
-    el.classList.add('paged'); body.innerHTML = '';
-    body.innerHTML = `<div class="pagedbox"><img alt="" referrerpolicy="no-referrer"></div>`;
-    pagedImg = $('img', body);
-    pagedImg.onerror = () => { toast('图片加载失败，点按中央重试'); };
-    showPaged(cur);
-  }
-  function showPaged(i) {
-    if (!imgs.length) return;
-    i = Math.max(0, Math.min(i, imgs.length - 1));
-    pagedImg.src = imgs[i];
-    for (let k = 1; k <= 3; k++) if (imgs[i + k]) { const p = new Image(); p.referrerPolicy = 'no-referrer'; p.src = imgs[i + k]; }
-    setCur(i);
-  }
-  function step(dir) {   // dir: +1 下一页 -1 上一页
-    const n = cur + dir;
-    if (n < 0) { if (epIdx > 0) gotoEp(-1); else toast('已是第一页'); return; }
-    if (n >= total) { if (epIdx < eps.length - 1) { toast('进入下一章'); gotoEp(1); } else toast('已读完'); return; }
-    if (n >= imgs.length) { toast('加载中…'); return; }
-    showPaged(n);
+  function updateEnd(failed) {
+    if (!endbox) return;
+    const last = sections[sections.length - 1]; if (!last) return;
+    const nxt = eps[last.c.epIdx + 1], allIn = last.c.done && last.n >= last.c.urls.length;
+    endbox.innerHTML = !allIn ? '<span>加载中…</span>'
+      : nxt ? (failed ? '<span>下一章加载失败</span><button class="btn pri" id="ld">重试</button>' : `<span>正在衔接：${esc(nxt.title)}</span>`)
+        : '<span>已是最新一章</span><button class="btn pri" id="bk2">返回详情</button>';
+    const b = $('#bk2', endbox); if (b) b.onclick = back;
+    const l = $('#ld', endbox); if (l) l.onclick = () => { updateEnd(); tryExtend(); };
   }
 
-  /* --- 交互 --- */
-  function onTap(x, w) {
-    if (mode === 'scroll') { showUI(uiHidden); return; }
-    const r = x / w;
-    if (r < 0.3) step(mode === 'rtl' ? 1 : -1);
-    else if (r > 0.7) step(mode === 'rtl' ? -1 : 1);
-    else showUI(uiHidden);
+  /* ---------- 模式二：左右翻页（跟手拖动 + 滑动动画） ---------- */
+  let P = null;
+  function buildPaged(c, page) {
+    teardown(); el.classList.add('paged'); chap = c; cur = page;
+    body.innerHTML = '<div class="pager"><div class="track"><div class="slide"></div><div class="slide"></div><div class="slide"></div></div></div>';
+    const pager = $('.pager', body), track = $('.track', body);
+    P = { pager, track, slots: [...track.children], W: 0, busy: false, moved: false, down: null };
+    P.grow = () => { if (!destroyed && P) { fillAll(); updateUI(); } };
+    c.ls.push(P.grow);
+    layout(); fillAll(); updateUI(); prefetch();
+    pager.addEventListener('pointerdown', onDown);
+    pager.addEventListener('pointermove', onMove);
+    pager.addEventListener('pointerup', onUp);
+    pager.addEventListener('pointercancel', onUp);
   }
-  let tx = 0, ty = 0, tt = 0;
-  el.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now(); }, { passive: true });
-  el.addEventListener('touchend', e => {
+  const idxOf = slot => cur + (mode === 'rtl' ? -slot : slot);   // slot: -1 左 / 0 中 / +1 右
+  function layout() {
+    if (!P) return;
+    P.W = el.clientWidth;
+    P.track.style.width = P.W * 3 + 'px';
+    P.slots.forEach(s => { s.style.width = P.W + 'px'; });
+    setX(0, false);
+  }
+  function setX(dx, anim) {
+    P.track.style.transition = anim ? 'transform .28s cubic-bezier(.2,.8,.25,1)' : 'none';
+    P.track.style.transform = `translate3d(${-P.W + dx}px,0,0)`;
+  }
+  function fill(div, i) {
+    const T = total(), u = i >= 0 && i < T ? chap.urls[i] : null;
+    const key = `${i}|${u || ''}|${T}|${hasNext()}|${hasPrev()}`;
+    if (div.dataset.k === key) return;
+    div.dataset.k = key;
+    if (!T || i < -1 || i > T || (i === -1 && !hasPrev())) { div.innerHTML = !T ? '<div class="spin"></div>' : ''; return; }
+    if (i === -1) { div.innerHTML = `<div class="card2"><div style="font-size:40px">‹</div><span>上一章</span><b>${esc(eps[chap.epIdx - 1].title)}</b><button class="btn pri" data-act="prev">回到上一章</button></div>`; return; }
+    if (i === T) { div.innerHTML = hasNext() ? `<div class="card2"><span>本章完</span><b>下一章：${esc(eps[chap.epIdx + 1].title)}</b><button class="btn pri" data-act="next">阅读下一章</button></div>` : '<div class="card2"><span>已是最新一章</span><button class="btn pri" data-act="back">返回详情</button></div>'; return; }
+    if (!u) { div.innerHTML = '<div class="spin"></div>'; return; }
+    div.innerHTML = `<img alt="" referrerpolicy="no-referrer" decoding="async" draggable="false">`;
+    const im = $('img', div); im.src = u;
+    im.onerror = () => { div.innerHTML = '<div class="card2"><span>图片加载失败</span><button class="btn" data-act="retry">重试</button></div>'; div.dataset.k = ''; div._retry = () => { div.dataset.k = ''; fill(div, i); }; };
+  }
+  function fillAll() { P.slots.forEach((d, k) => fill(d, idxOf(k - 1))); }
+  function prefetch() {
+    for (let k = 1; k <= 3; k++) { const u = chap.urls[cur + k]; if (u) { const p = new Image(); p.referrerPolicy = 'no-referrer'; p.src = u; } }
+    if (hasNext() && cur >= total() - 4) getChapter(eps[chap.epIdx + 1].order);
+  }
+  function canGo(slot) { const n = idxOf(slot), T = total(); return n >= (hasPrev() ? -1 : 0) && n <= T && T > 0; }
+  function commit(slot) {
+    const n = idxOf(slot); P.busy = true;
+    const fin = () => {
+      if (!P || !P.busy) return; P.busy = false;
+      P.track.removeEventListener('transitionend', onEnd);
+      P.slots = slot > 0 ? [P.slots[1], P.slots[2], P.slots[0]] : [P.slots[2], P.slots[0], P.slots[1]];
+      P.track.append(...P.slots);
+      cur = n; setX(0, false); fillAll(); updateUI(); save(); prefetch();
+    };
+    const onEnd = e => { if (e.target === P.track) fin(); };
+    if (S.anim) {
+      P.track.addEventListener('transitionend', onEnd); setTimeout(fin, 450);
+      P.track.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1)';
+      P.track.style.transform = `translate3d(${-P.W * (1 + slot)}px,0,0)`;
+    } else fin();
+  }
+  function boundary(slot) {
+    const dir = mode === 'rtl' ? -slot : slot, T = total();
+    if (dir > 0) { if (cur >= T && hasNext()) gotoEp(1); else if (cur >= T) toast('已是最新一章'); }
+    else { if (cur <= -1 && hasPrev()) gotoEp(-1); else if (cur <= 0) toast('已经是第一页'); }
+  }
+  function step(dir) {   // +1 下一页 / -1 上一页
     if (mode === 'scroll') return;
-    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { step((dx < 0) === (mode === 'ltr') ? 1 : -1); el._sw = Date.now(); }
-  }, { passive: true });
+    if (!P || P.busy) return;
+    const slot = mode === 'rtl' ? -dir : dir;
+    canGo(slot) ? commit(slot) : boundary(slot);
+  }
+  function onDown(e) { if (P.busy) return; P.down = { x: e.clientX, y: e.clientY, t: performance.now(), lock: null, dx: 0 }; P.moved = false; try { P.pager.setPointerCapture(e.pointerId); } catch {} }
+  function onMove(e) {
+    const d = P.down; if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.lock) { if (Math.abs(dx) > 8 || Math.abs(dy) > 8) d.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; else return; }
+    if (d.lock !== 'x') return;
+    P.moved = true; d.dx = dx;
+    const slot = dx < 0 ? 1 : -1;
+    setX(canGo(slot) ? dx : dx * 0.3, false);
+  }
+  function onUp(e) {
+    const d = P && P.down; if (!d) return; P.down = null;
+    if (d.lock !== 'x') return;
+    const slot = d.dx < 0 ? 1 : -1, v = Math.abs(e.clientX - d.x) / Math.max(1, performance.now() - d.t);
+    const far = Math.abs(d.dx) > P.W * 0.22 || v > 0.45;
+    if (far && canGo(slot)) commit(slot);
+    else { setX(0, true); if (far) boundary(slot); }
+  }
+  // 卡片里的按钮
   el.addEventListener('click', e => {
-    if (e.target.closest('button,.rt')) return;
-    if (el._sw && Date.now() - el._sw < 400) return;
-    onTap(e.clientX, innerWidth);
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act;
+    if (a === 'next') gotoEp(1); else if (a === 'prev') gotoEp(-1); else if (a === 'back') back();
+    else if (a === 'retry') { const s = b.closest('.slide'); s && s._retry && s._retry(); }
+  });
+
+  /* ---------- 点击：默认翻下一页；点顶部区域呼出菜单 ---------- */
+  function next() {
+    if (mode === 'scroll') el.scrollBy({ top: Math.round(el.clientHeight * 0.9), behavior: S.anim ? 'smooth' : 'auto' });
+    else step(1);
+  }
+  el.addEventListener('click', e => {
+    if (e.target.closest('button,.rt,[data-act]')) return;
+    if (P && P.moved) { P.moved = false; return; }
+    if (panel.classList.contains('on')) { panel.classList.remove('on'); return; }
+    if (e.clientY < Math.max(90, innerHeight * 0.14)) { showUI(uiHidden); return; }   // 顶部：呼出/收起菜单
+    if (!uiHidden) { showUI(false); return; }
+    if (S.tap === 'menu') showUI(true); else next();
   });
   const onKey = e => {
-    if (curKey !== `/read/${id}/${order}` && !curKey?.startsWith(`/read/${id}/${order}`)) return;
-    if (e.key === 'ArrowRight') step(mode === 'rtl' ? -1 : 1);
-    else if (e.key === 'ArrowLeft') step(mode === 'rtl' ? 1 : -1);
-    else if (e.key === 'Escape') back();
-    else if (e.key === ' ' && mode !== 'scroll') { e.preventDefault(); step(1); }
+    if (destroyed || !el.classList.contains('on')) return;
+    if (e.key === 'Escape') back();
+    else if (mode !== 'scroll') {
+      if (e.key === 'ArrowRight') step(mode === 'rtl' ? -1 : 1);
+      else if (e.key === 'ArrowLeft') step(mode === 'rtl' ? 1 : -1);
+      else if (e.key === ' ' || e.key === 'PageDown' || e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+      else if (e.key === 'PageUp' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+    }
   };
   document.addEventListener('keydown', onKey);
-  function gotoEp(d) {
-    const e = eps[epIdx + d]; if (!e) return;
-    nav(`#/read/${id}/${e.order}`, true);
-  }
-  $('#pv', bot).onclick = () => epIdx > 0 ? gotoEp(-1) : toast('已是第一章');
-  $('#nx', bot).onclick = () => epIdx < eps.length - 1 ? gotoEp(1) : toast('已是最后一章');
-  const sl = $('#sl', bot);
-  sl.oninput = () => { $('#rc', top).textContent = `${sl.value} / ${total || imgs.length}`; };
+  const onResize = () => layout();
+  window.addEventListener('resize', onResize);
+
+  /* ---------- 工具条与设置 ---------- */
+  $('#pv', bot).onclick = () => hasPrev() ? gotoEp(-1) : toast('已是第一章');
+  $('#nx', bot).onclick = () => hasNext() ? gotoEp(1) : toast('已是最后一章');
+  sl.oninput = () => { $('#rc', top).textContent = `${sl.value} / ${total() || 1}`; };
   sl.onchange = () => {
     const i = +sl.value - 1;
-    if (mode === 'scroll') { if (!scrollToPage(i)) toast('该页还在加载'); else setCur(i); } else if (i < imgs.length) showPaged(i); else toast('该页还在加载');
+    if (mode === 'scroll') { if (i < chap.urls.length) { seek(chap, i); cur = i; updateUI(); save(); } else toast('该页还在加载'); }
+    else { cur = i; fillAll(); setX(0, false); updateUI(); save(); prefetch(); }
   };
-  $('#st', bot).onclick = () => { panel.classList.toggle('on'); syncPanel(); };
+  $('#st', bot).onclick = e => { e.stopPropagation(); panel.classList.toggle('on'); syncPanel(); };
+  const cfg = { mode: () => mode, tap: () => S.tap, anim: () => S.anim ? '1' : '0', wake: () => S.wake ? '1' : '0', quality: () => S.quality };
   function syncPanel() {
-    panel.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
-    panel.querySelectorAll('[data-qq]').forEach(b => b.classList.toggle('on', b.dataset.qq === S.quality));
+    panel.querySelectorAll('.chips').forEach(g => { const v = cfg[g.dataset.k](); g.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.v === v)); });
   }
   panel.onclick = e => {
-    const m = e.target.closest('[data-m]'), qq = e.target.closest('[data-qq]');
-    if (m) { mode = S.mode = m.dataset.m; store.set('mode', mode); applyMode(); syncPanel(); }
-    if (qq) { S.quality = qq.dataset.qq; store.set('quality', S.quality); syncPanel(); toast('画质已切换，重新进入章节生效'); }
+    e.stopPropagation();
+    const b = e.target.closest('.chip'); if (!b) return;
+    const k = b.parentElement.dataset.k, v = b.dataset.v;
+    if (k === 'mode') { if (v !== mode) { const c = chap, p = Math.max(0, Math.min(cur, total() - 1)); mode = S.mode = v; store.set('mode', v); v === 'scroll' ? buildScroll(c, p) : buildPaged(c, p); } }
+    else if (k === 'tap') { S.tap = v; store.set('tap', v); }
+    else if (k === 'anim') { S.anim = v === '1'; store.set('anim', S.anim); }
+    else if (k === 'wake') { S.wake = v === '1'; store.set('wake', S.wake); S.wake ? lockScreen() : unlockScreen(); }
+    else if (k === 'quality') { S.quality = v; store.set('quality', v); toast('画质已切换，重新进入章节生效'); }
+    syncPanel();
   };
-  function applyMode() {
-    const keep = cur;
-    if (mode === 'scroll') { buildScroll(); requestAnimationFrame(() => { scrolledToStart = true; scrollToPage(keep); }); }
-    else buildPaged();
-    scrolledToStart = true;
-  }
+  let wl = null;
+  async function lockScreen() { try { if (S.wake && 'wakeLock' in navigator && !wl) { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } } catch {} }
+  function unlockScreen() { try { wl && wl.release(); } catch {} wl = null; }
+  const onVis = () => { if (document.visibilityState === 'visible' && !destroyed) lockScreen(); };
+  document.addEventListener('visibilitychange', onVis);
 
-  /* --- 加载 --- */
+  /* ---------- 启动 ---------- */
   (async () => {
     try {
-      const [list, detail] = await Promise.all([loadEps(id), apiC(`comics/${id}`, { ttl: 30 * 60e3 }).then(d => d.comic).catch(() => null)]);
-      eps = list; epIdx = eps.findIndex(e => e.order === order); comicMeta = detail || { title: '漫画', thumb: null };
-      if (epIdx < 0) throw new ApiError('章节不存在', 404);
-      $('#rt', top).textContent = `${comicMeta.title} · ${eps[epIdx].title}`;
       body.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
-      const first = await apiC(`comics/${id}/order/${order}/pages?page=1`, { ttl: 30 * 60e3 });
-      if (!alive()) return;
-      const pg = first.pages; total = pg.total || pg.docs.length;
-      const push = docs => docs.forEach(d => imgs.push(thumbUrl(d.media)));
-      push(pg.docs);
-      sl.max = total; setCur(Math.min(startPage, total - 1));
-      mode === 'scroll' ? buildScroll() : buildPaged();
-      const trySeek = () => {
-        if (scrolledToStart || mode !== 'scroll') { scrolledToStart = true; return; }
-        if (startPage === 0) { scrolledToStart = true; return; }
-        if (scrollToPage(startPage)) { scrolledToStart = true; setCur(startPage); }
-      };
-      trySeek();
-      if (startPage === 0) scrolledToStart = true;
-      // 其余分页依次加载
-      for (let p = 2; p <= pg.pages; p++) {
-        if (!alive()) return;
-        let d;
-        for (let t = 0; t < 3; t++) { try { d = await apiC(`comics/${id}/order/${order}/pages?page=${p}`, { ttl: 30 * 60e3 }); break; } catch (e) { if (t === 2) { toast('部分页面加载失败：' + e.message); } else await sleep(800); } }
-        if (!d) break;
-        const start = imgs.length; push(d.pages.docs);
-        if (mode === 'scroll') { for (let i = start; i < imgs.length; i++) appendScroll(i); trySeek(); }
-        refreshEnd();
-        if (startPage >= start && mode !== 'scroll' && cur === startPage) showPaged(startPage);
-      }
-      refreshEnd();
-      scrolledToStart = true;
-      setCur(cur);
-      // 阅读到末尾：滚动模式下最后一页进入视野时 cur 已更新
+      const [list, detail] = await Promise.all([loadEps(id), apiC(`comics/${id}`, { ttl: 30 * 60e3 }).then(d => d.comic).catch(() => null)]);
+      if (destroyed) return;
+      eps = list; comicMeta = detail || { title: '漫画', thumb: null };
+      if (epIdxOf(order0) < 0) throw new ApiError('章节不存在', 404);
+      const c = getChapter(order0);
+      await c.first;
+      if (destroyed) return;
+      const p = Math.min(startPage, Math.max(0, c.total - 1));
+      mode === 'scroll' ? buildScroll(c, p) : buildPaged(c, p);
+      lockScreen();
+      if (!store.get('hint1', false)) { store.set('hint1', true); toast('点屏幕翻下一页 · 左右滑动可返回上一页 · 点顶部呼出菜单', 5000); }
     } catch (e) {
-      if (!alive()) return;
+      if (destroyed) return;
       body.innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" id="rtry">重试</button> <button class="btn" data-back>返回</button></div>`;
       $('#rtry', body).onclick = () => { destroyView(parseRoute().key); render(); };
       showUI(true);
     }
   })();
-  // 进入 3 秒后自动收起工具条
-  setTimeout(() => { if (alive() && !panel.classList.contains('on')) showUI(false); }, 2500);
+  setTimeout(() => { if (!destroyed && !panel.classList.contains('on')) showUI(false); }, 2500);
+
   return {
     destroy() {
       destroyed = true; clearTimeout(saveT);
-      if (comicMeta && epIdx >= 0) Hist.save({ id, title: comicMeta.title, thumb: comicMeta.thumb, ep: order, epTitle: eps[epIdx]?.title, page: cur });
-      if (io) io.disconnect();
-      document.removeEventListener('keydown', onKey);
+      doSave();
+      teardown(); unlockScreen();
+      document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('resize', onResize);
       top.remove(); bot.remove(); panel.remove();
     },
   };
@@ -986,7 +1131,7 @@ function MeView(el) {
         <label>阅读方式<select id="s-mode"><option value="scroll">上下滚动</option><option value="ltr">左右翻页</option><option value="rtl">右左翻页</option></select></label>
         <label>图片画质<select id="s-q"><option value="original">原图</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
         <label>分流线路<select id="s-ch"><option value="1">线路 1</option><option value="2">线路 2</option><option value="3">线路 3</option></select></label>
-        <label>API 线路<select id="s-ln"><option value="mirror">镜像（国内）</option><option value="official">官方</option></select></label>
+        <label>API 线路<select id="s-ln"><option value="official">官方（代理）</option><option value="mirror">镜像（第三方）</option></select></label>
         <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
       </div>
       <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后重新进入漫画生效。线路速度可在首页测。</p>
@@ -995,7 +1140,7 @@ function MeView(el) {
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
     $('#s-q', el).onchange = e => { S.quality = e.target.value; store.set('quality', S.quality); };
     $('#s-ch', el).onchange = e => { S.channel = e.target.value; store.set('channel', S.channel); catsCache = null; toast('已切换线路'); };
-    $('#s-ln', el).onchange = e => { S.line = e.target.value; store.set('line', S.line); catsCache = null; toast('已切换 API 线路'); };
+    $('#s-ln', el).onchange = e => { S.line = e.target.value; store.set('line2', S.line); catsCache = null; toast('已切换 API 线路'); };
     $('#s-px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
     $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
     $('#lo', el).onclick = () => {
