@@ -145,6 +145,12 @@ a{color:inherit;text-decoration:none}
 .fsel{display:flex;gap:8px;padding:0 14px;margin-bottom:10px}.fsel select{flex:1;border:0;border-radius:12px;background:var(--card);color:var(--fg);padding:9px 10px;font-size:16px;font-family:inherit;appearance:none;-webkit-appearance:none;text-align:center}.fsel select:disabled{opacity:.4}
 .flab{padding:0 14px;margin:0 0 4px;font-size:12px;color:var(--dim)}
 .scs{display:flex;gap:10px;padding:0 14px 4px}.sc{flex:1;display:flex;flex-direction:column;gap:2px;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(76,196,255,.22),rgba(122,92,255,.22));color:inherit;text-decoration:none}.sc b{font-size:16px}.sc span{font-size:12px;color:var(--dim)}
+.sheet{position:fixed;inset:0;z-index:40;visibility:hidden}.sheet.on{visibility:visible}
+.smask{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity .25s}.sheet.on .smask{opacity:1}
+.spanel{position:absolute;left:0;right:0;bottom:0;height:80%;background:var(--bg2);border-radius:20px 20px 0 0;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .28s cubic-bezier(.2,.8,.25,1);box-shadow:0 -8px 30px rgba(0,0,0,.5)}.sheet.on .spanel{transform:none}
+.shead{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;font-size:16px}.shead small{font-weight:400;color:var(--dim);font-size:12px;margin-left:6px}
+.sbody{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.cmrow{display:flex;width:100%;justify-content:space-between;align-items:center;text-align:left}.cmrow span:last-child{color:var(--dim);font-size:13px}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -302,7 +308,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 9;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 10;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -913,7 +919,7 @@ function DetailView(el, id) {
   };
   function drawComments() {
     const box = $('#cm', el); if (!box) return;
-    const n = $('#cmn', el); if (n) n.textContent = CM.loaded ? `共 ${CM.total || CM.list.length} 条` : '';
+    const n = $('#cmn', el); if (n) n.textContent = CM.loaded ? `共 ${CM.total || CM.list.length} 条` : ''; setCount();
     if (!CM.loaded && !CM.err) { box.innerHTML = '<div class="spin"></div>'; if (!CM.loading) loadComments(); return; }
     if (CM.err && !CM.list.length) { box.innerHTML = `<div class="empty">${esc(CM.err)}<br><br><button class="btn" id="cmr">重试</button></div>`; $('#cmr', box).onclick = () => { CM.err = ''; drawComments(); }; return; }
     box.innerHTML = CM.list.map(c => cmHtml(c)).join('') || '<div class="empty">还没有评论</div>';
@@ -930,6 +936,19 @@ function DetailView(el, id) {
     } catch (e) { CM.err = e.message || '评论加载失败'; if (CM.list.length) toast(CM.err); }
     CM.loading = false; drawComments();
   }
+
+  /* ---------- 评论面板（半屏弹出，不占用详情页的滚动） ---------- */
+  const sheetHtml = (compose) => `<div class="sheet" id="csheet"><div class="smask"></div><div class="spanel">
+    <div class="shead"><b>评论<small id="cmn"></small></b><button class="ib" id="cx" aria-label="关闭">✕</button></div>
+    <div class="sbody"><div id="cm"></div></div>${compose}</div></div>`;
+  function setCount() { const c = $('#cmc', el); if (c) c.textContent = CM.loaded ? `${CM.total || CM.list.length} 条 ›` : '›'; }
+  function initSheet() {
+    el.insertAdjacentHTML('beforeend', sheetHtml(''));
+    const sh = $('#csheet', el), close = () => sh.classList.remove('on');
+    $('#cx', sh).onclick = close; $('.smask', sh).onclick = close;
+    
+  }
+  function openSheet() { $('#csheet', el).classList.add('on'); if (!CM.loaded) drawComments(); }
   function draw() {
     const a = album, ri = readInfo(), h = Hist.get(a.id + ''), readSet = new Set(h?.read || []);
     const list = asc ? eps : [...eps].reverse(), fav = Fav.has(String(a.id));
@@ -945,16 +964,17 @@ function DetailView(el, id) {
       ${eps.length > 1 ? `<div class="sec">章节 <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
       <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>` : ''}
       ${(a.related_list || []).length ? `<div class="sec">相关推荐</div><div class="hs">${a.related_list.map(cardHtml).join('')}</div>` : ''}
-      <div class="sec">评论 <small id="cmn"></small></div><div id="cm"></div>
+      <div style="padding:6px 14px 0"><button class="btn cmrow" id="cmo"><span>💬 评论</span><span id="cmc">›</span></button></div>
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
-    drawComments();
+    $('#cmo', b).onclick = openSheet; setCount(); if (!CM.loaded && !CM.loading && !CM.err) loadComments();
     $('#rd', b).onclick = () => nav(`#/read/${a.id}/${ri.order}?p=${ri.page || 0}`);
     const so = $('#so', b); if (so) so.onclick = () => { asc = !asc; draw(); };
     const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');
     b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${a.id}/${x.dataset.o}`));
     $('#fv', b).onclick = () => { const on = Fav.toggle({ id: String(a.id), name: a.name, author: (a.author || []).join(' ') }); toast(on ? '已收藏' : '已取消收藏'); draw(); };
   }
+  initSheet();
   (async () => {
     try {
       const a = await loadAlbum(id, { swr: true, onUpdate: nd => { album = nd; eps = epsOf(nd); draw(); } });
