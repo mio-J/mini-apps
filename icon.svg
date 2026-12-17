@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b1a3d"/><stop offset="1" stop-color="#0b0710"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><rect x="92" y="92" width="150" height="150" rx="36" fill="#ff4f7b"/><rect x="270" y="92" width="150" height="150" rx="36" fill="#4cc4ff"/><rect x="92" y="270" width="150" height="150" rx="36" fill="#ff9a5c"/><rect x="270" y="270" width="150" height="150" rx="36" fill="#7a5cff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#40307f"/><stop offset="1" stop-color="#0f0826"/></linearGradient>
+ <radialGradient id="glow" cx=".28" cy=".18" r=".85"><stop offset="0" stop-color="#9a78ff" stop-opacity=".6"/><stop offset="1" stop-color="#9a78ff" stop-opacity="0"/></radialGradient>
+ <radialGradient id="glow2" cx=".9" cy=".95" r=".7"><stop offset="0" stop-color="#ff5c8a" stop-opacity=".28"/><stop offset="1" stop-color="#ff5c8a" stop-opacity="0"/></radialGradient>
+ <linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7aa3"/><stop offset="1" stop-color="#ff3d68"/></linearGradient>
+ <linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7be3ff"/><stop offset="1" stop-color="#3a86ff"/></linearGradient>
+ <linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff7a45"/></linearGradient>
+ <linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c3a9ff"/><stop offset="1" stop-color="#7a5cff"/></linearGradient>
+ <linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="12" stdDeviation="11" flood-color="#000" flood-opacity=".5"/></filter>
+</defs>
+<rect width="512" height="512" fill="url(#bg)"/><rect width="512" height="512" fill="url(#glow)"/><rect width="512" height="512" fill="url(#glow2)"/>
+<g filter="url(#sh)">
+ <rect x="86" y="86" width="150" height="150" rx="40" fill="url(#t1)"/><rect x="86" y="86" width="150" height="150" rx="40" fill="url(#gl)"/>
+ <rect x="276" y="86" width="150" height="150" rx="40" fill="url(#t2)"/><rect x="276" y="86" width="150" height="150" rx="40" fill="url(#gl)"/>
+ <rect x="86" y="276" width="150" height="150" rx="40" fill="url(#t3)"/><rect x="86" y="276" width="150" height="150" rx="40" fill="url(#gl)"/>
+ <rect x="276" y="276" width="150" height="150" rx="40" fill="url(#t4)"/><rect x="276" y="276" width="150" height="150" rx="40" fill="url(#gl)"/>
+</g>
+<g fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity=".95">
+ <path d="M116 166h28l16-38 22 78 16-40h14"/>
+ <path d="M351 132v76M351 132c-22-12-48-12-66 0v76c18-12 44-12 66 0M351 132c22-12 48-12 66 0v76c-18-12-44-12-66 0"/>
+ <path d="M122 322h78a14 14 0 0 1 14 14v40a14 14 0 0 1-14 14h-46l-26 22v-22h-6a14 14 0 0 1-14-14v-40a14 14 0 0 1 14-14z"/>
+ <path d="M351 322v56M323 350h56"/>
+</g>
+</svg>
