@@ -167,6 +167,7 @@ const store = {
 const S = {
   token: store.get('token', ''),
   proxy: store.get('proxy', ''),
+  line: store.get('line', 'mirror'),   // mirror 镜像 | official 官方
   channel: store.get('channel', '2'),
   quality: store.get('quality', 'original'),
   mode: store.get('mode', 'scroll'),   // scroll | ltr | rtl
@@ -180,7 +181,8 @@ function toast(msg, ms = 2200) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ============ Pica API ============ */
-const API_BASE = 'https://picaapi.picacomic.com';
+const LINES = { mirror: 'https://picaapi.go2778.com', official: 'https://picaapi.picacomic.com' };
+const lineBase = () => S.proxy ? S.proxy.replace(/\/+$/, '') : (LINES[S.line] || LINES.mirror);
 const API_KEY = 'C69BAF41DA5ABD1FFEDC6D2FEA56B';
 const HMAC_KEY = '~d}$Q7$eIni=V)9\\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn';
 const enc = new TextEncoder();
@@ -197,7 +199,7 @@ function nonce() {
 class ApiError extends Error { constructor(msg, status, code) { super(msg); this.status = status; this.code = code; } }
 
 async function api(path, { method = 'GET', body, auth = true } = {}) {
-  const base = S.proxy ? S.proxy.replace(/\/+$/, '') : API_BASE;
+  const base = lineBase();
   for (let attempt = 0; ; attempt++) {
     const time = String(Math.floor(Date.now() / 1000)), n = nonce();
     const headers = {
@@ -209,20 +211,20 @@ async function api(path, { method = 'GET', body, auth = true } = {}) {
     };
     if (body !== undefined) headers['content-type'] = 'application/json; charset=UTF-8';
     if (auth && S.token) headers.authorization = S.token;
-    if (!S.proxy) headers['user-agent'] = 'okhttp/3.8.1';   // 部分浏览器允许覆盖
+    if (!S.proxy && S.line === 'official') headers['user-agent'] = 'okhttp/3.8.1';   // 官方域名要求；部分浏览器会忽略
     let res;
     try {
       res = await fetch(base + '/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
     } catch (e) {
       if (attempt < 1) { await sleep(600); continue; }
-      throw new ApiError(S.proxy ? '无法连接代理，请检查代理地址或网络' : '网络请求失败（可能被浏览器拦截或网络不通）', 0, 'net');
+      throw new ApiError(S.proxy ? '无法连接代理，请检查代理地址或网络' : '网络请求失败，请在「网络设置」里换一条线路试试', 0, 'net');
     }
     let j = null; try { j = await res.json(); } catch {}
     if (res.ok && j && j.code === 200) return j.data;
     if (res.status >= 500 && attempt < 1) { await sleep(800); continue; }
     const code = j && j.code || res.status;
     if (res.status === 401 && auth && S.token) { onAuthLost(); throw new ApiError('登录已过期，请重新登录', 401, 'expired'); }
-    if (res.status === 401) throw new ApiError('服务器拒绝了请求（需要代理，见下方说明）', 401, 'blocked');
+    if (res.status === 401) throw new ApiError('服务器拒绝了请求，请在「网络设置」里切换到「镜像」线路', 401, 'blocked');
     throw new ApiError((j && j.message) || ('请求失败 ' + res.status), res.status, code);
   }
 }
@@ -382,17 +384,21 @@ function LoginView(el) {
     <div class="err" id="lerr"></div>
     <button class="btn pri" type="submit">登录</button>
     <details id="adv"><summary>网络设置（登录失败时展开）</summary>
-      <p class="hint">服务器只接受指定客户端标识，部分浏览器直连会被拒绝。可部署附带的 <code>worker.js</code>（Cloudflare Worker）并把地址填在这里，留空为直连。</p>
+      <p class="hint">线路：镜像（国内可用）或官方域名。官方域名会拒绝大多数浏览器，只有配合代理才可靠。</p>
+      <select class="input" name="line"><option value="mirror">镜像线路（推荐，国内可用）</option><option value="official">官方线路</option></select>
+      <p class="hint">高级：自建代理（<code>worker.js</code>）地址，填写后优先使用，留空即可。</p>
       <input class="input" name="proxy" placeholder="代理地址，如 https://xxx.workers.dev" value="${esc(S.proxy)}">
     </details>
     <p class="hint">需要已有账号；本应用不保存密码，仅在本机保存登录凭证。</p>
   </form>`;
   const f = $('form', el), err = $('#lerr', el);
+  f.line.value = S.line;
   f.onsubmit = async e => {
     e.preventDefault();
     const email = f.email.value.trim(), pw = f.pw.value;
     if (!email || !pw) { err.textContent = '请输入账号和密码'; return; }
     S.proxy = f.proxy.value.trim(); store.set('proxy', S.proxy);
+    S.line = f.line.value; store.set('line', S.line);
     const btn = $('button[type=submit]', f); btn.disabled = true; btn.textContent = '登录中…'; err.textContent = '';
     try {
       const d = await api('auth/sign-in', { method: 'POST', body: { email, password: pw }, auth: false });
@@ -838,14 +844,16 @@ function MeView(el) {
         <label>阅读方式<select id="s-mode"><option value="scroll">上下滚动</option><option value="ltr">左右翻页</option><option value="rtl">右左翻页</option></select></label>
         <label>图片画质<select id="s-q"><option value="original">原图</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
         <label>分流线路<select id="s-ch"><option value="1">线路 1</option><option value="2">线路 2</option><option value="3">线路 3</option></select></label>
+        <label>API 线路<select id="s-ln"><option value="mirror">镜像（国内）</option><option value="official">官方</option></select></label>
         <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
       </div>
       <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后返回页面重新进入漫画生效。</p>
       <div style="padding:6px 14px 20px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>`;
-    $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel;
+    $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel; $('#s-ln', el).value = S.line;
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
     $('#s-q', el).onchange = e => { S.quality = e.target.value; store.set('quality', S.quality); };
     $('#s-ch', el).onchange = e => { S.channel = e.target.value; store.set('channel', S.channel); catsCache = null; toast('已切换线路'); };
+    $('#s-ln', el).onchange = e => { S.line = e.target.value; store.set('line', S.line); catsCache = null; toast('已切换 API 线路'); };
     $('#s-px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
     $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
     $('#lo', el).onclick = () => {
