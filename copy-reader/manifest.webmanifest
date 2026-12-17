@@ -1,0 +1,15 @@
+{
+  "name": "拷貝漫畫",
+  "short_name": "拷贝漫画",
+  "description": "拷贝漫画阅读器，支持长条滚动与翻页阅读",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0a07",
+  "theme_color": "#0d0a07",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
