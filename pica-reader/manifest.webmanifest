@@ -1,6 +1,6 @@
 {
-  "name": "漫画阅读器",
-  "short_name": "漫画",
+  "name": "PicaCG 漫画",
+  "short_name": "PicaCG",
   "description": "漫画阅读器，支持长条滚动与翻页阅读",
   "start_url": "./index.html",
   "scope": "./",

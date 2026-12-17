@@ -2,21 +2,22 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0710">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="漫画">
+<meta name="apple-mobile-web-app-title" content="PicaCG">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<title>漫画阅读器</title>
+<title>PicaCG 漫画</title>
 <style>
 :root{--bg:#0b0710;--bg2:#150f1c;--card:rgba(255,255,255,.07);--fg:#fff1f4;--dim:#9b8791;--accent:#ff3d68;--accent2:#ff8a5c;--ok:#4ade80;
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--tab:56px}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}   /* 只允许平移：禁止双指缩放与双击放大 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
 button,input,select{font:inherit;color:inherit}
 a{color:inherit;text-decoration:none}
@@ -60,9 +61,9 @@ a{color:inherit;text-decoration:none}
 .cat span{display:block;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 阅读器：翻页 / 连续滚动 */
 .reader.paged #rbody{position:absolute;inset:0}
-.pager{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
-.track{display:flex;height:100%;will-change:transform}
-.slide{flex:none;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.pager{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;user-select:none;-webkit-user-select:none}
+.pager::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;width:100%;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;overflow:hidden;direction:ltr}
 .slide img{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .card2{text-align:center;color:var(--dim);display:flex;flex-direction:column;gap:12px;align-items:center;padding:20px;font-size:14px}
 .card2 b{color:var(--fg);font-weight:500;font-size:16px}
@@ -144,7 +145,7 @@ a{color:inherit;text-decoration:none}
 .set{margin:0 14px;border-radius:16px;background:var(--card);overflow:hidden}
 .set label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;font-size:14px;border-bottom:1px solid rgba(255,255,255,.05)}
 .set label:last-child{border:0}
-.set select,.set input.t{background:rgba(255,255,255,.06);border:0;border-radius:8px;padding:6px 8px;font-size:14px;max-width:62%;outline:none}
+.set select,.set input.t{background:rgba(255,255,255,.06);border:0;border-radius:8px;padding:6px 8px;font-size:16px;max-width:62%;outline:none}
 .set option{background:#1a1222}
 /* reader */
 .reader{background:#000;overflow-y:auto}
@@ -450,7 +451,7 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', ren
 /* ============ 登录 ============ */
 function LoginView(el) {
   el.innerHTML = `<form class="login">
-    <img src="icon-192.png" alt=""><h1>漫画阅读器</h1>
+    <img src="icon-192.png" alt=""><h1>PicaCG 漫画</h1>
     <input class="input" name="email" type="text" autocomplete="username" placeholder="账号（邮箱）" autocapitalize="off" value="${esc(S.email)}">
     <input class="input" name="pw" type="password" autocomplete="current-password" placeholder="密码">
     <div class="linebox" id="lines" style="margin:0"></div>
@@ -928,28 +929,35 @@ function ReaderView(el, id, order0, q) {
   let P = null;
   function buildPaged(c, page) {
     teardown(); el.classList.add('paged'); chap = c; cur = page;
-    body.innerHTML = '<div class="pager"><div class="track"><div class="slide"></div><div class="slide"></div><div class="slide"></div></div></div>';
-    const pager = $('.pager', body), track = $('.track', body);
-    P = { pager, track, slots: [...track.children], W: 0, busy: false, moved: false, down: null };
-    P.grow = () => { if (!destroyed && P) { fillAll(); updateUI(); } };
+    const T = total(), base = hasPrev() ? 1 : 0, pager = document.createElement('div'), slides = [];
+    pager.className = 'pager'; pager.style.direction = mode === 'rtl' ? 'rtl' : 'ltr';   // 右左模式：原生 rtl 滚动方向
+    for (let k = 0; k < base + T + 1; k++) { const d = document.createElement('div'); d.className = 'slide'; pager.appendChild(d); slides.push(d); }
+    body.innerHTML = ''; body.appendChild(pager);
+    P = { pager, slides, base, curK: base + page, target: null, tmr: 0, st: 0 };
+    P.grow = () => { if (!destroyed && P) { refreshWin(); updateUI(); } };
     c.ls.push(P.grow);
-    layout(); fillAll(); updateUI(); prefetch();
-    pager.addEventListener('pointerdown', onDown);
-    pager.addEventListener('pointermove', onMove);
-    pager.addEventListener('pointerup', onUp);
-    pager.addEventListener('pointercancel', onUp);
+    pager.addEventListener('scroll', onScroll, { passive: true });
+    jump(P.curK, false);
+    refreshWin(); updateUI(); prefetch();
   }
-  const idxOf = slot => cur + (mode === 'rtl' ? -slot : slot);   // slot: -1 左 / 0 中 / +1 右
-  function layout() {
+  // 翻页使用浏览器原生横向滚动 + scroll-snap：拖动/惯性由系统合成线程处理，可以跑满高刷新率
+  function jump(k, smooth) { P.slides[k].scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', inline: 'start', block: 'nearest' }); }
+  function onScroll() {
     if (!P) return;
-    P.W = el.clientWidth;
-    P.track.style.width = P.W * 3 + 'px';
-    P.slots.forEach(s => { s.style.width = P.W + 'px'; });
-    setX(0, false);
+    cancelAnimationFrame(P.st);
+    P.st = requestAnimationFrame(() => {
+      if (!P) return;
+      const W = P.pager.clientWidth || 1, k = Math.max(0, Math.min(P.slides.length - 1, Math.round(Math.abs(P.pager.scrollLeft) / W)));
+      if (k !== P.curK) { P.curK = k; cur = k - P.base; refreshWin(); updateUI(); save(); prefetch(); }
+    });
+    clearTimeout(P.tmr); P.tmr = setTimeout(() => { if (P) P.target = null; }, 180);
   }
-  function setX(dx, anim) {
-    P.track.style.transition = anim ? 'transform .28s cubic-bezier(.2,.8,.25,1)' : 'none';
-    P.track.style.transform = `translate3d(${-P.W + dx}px,0,0)`;
+  function refreshWin() {   // 只保留当前页前后几页的图像，其余释放，控制内存
+    P.slides.forEach((d, k) => {
+      const dist = Math.abs(k - P.curK);
+      if (dist <= 2) fill(d, k - P.base);
+      else if (dist >= 5 && d.dataset.k) { d.dataset.k = ''; d._tok = {}; d.innerHTML = ''; }
+    });
   }
   function fill(div, i) {
     const T = total(), u = i >= 0 && i < T ? chap.urls[i] : null;
@@ -964,56 +972,21 @@ function ReaderView(el, id, order0, q) {
     const im = $('img', div); im.src = u;
     im.onerror = () => { div.innerHTML = '<div class="card2"><span>图片加载失败</span><button class="btn" data-act="retry">重试</button></div>'; div.dataset.k = ''; div._retry = () => { div.dataset.k = ''; fill(div, i); }; };
   }
-  function fillAll() { P.slots.forEach((d, k) => fill(d, idxOf(k - 1))); }
   function prefetch() {
     for (let k = 1; k <= 3; k++) { const u = chap.urls[cur + k]; if (u) { const p = new Image(); p.referrerPolicy = 'no-referrer'; p.src = u; } }
     if (hasNext() && cur >= total() - 4) getChapter(eps[chap.epIdx + 1].order);
   }
-  function canGo(slot) { const n = idxOf(slot), T = total(); return n >= (hasPrev() ? -1 : 0) && n <= T && T > 0; }
-  function commit(slot) {
-    const n = idxOf(slot); P.busy = true;
-    const fin = () => {
-      if (!P || !P.busy) return; P.busy = false;
-      P.track.removeEventListener('transitionend', onEnd);
-      P.slots = slot > 0 ? [P.slots[1], P.slots[2], P.slots[0]] : [P.slots[2], P.slots[0], P.slots[1]];
-      P.track.append(...P.slots);
-      cur = n; setX(0, false); fillAll(); updateUI(); save(); prefetch();
-    };
-    const onEnd = e => { if (e.target === P.track) fin(); };
-    if (S.anim) {
-      P.track.addEventListener('transitionend', onEnd); setTimeout(fin, 450);
-      P.track.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1)';
-      P.track.style.transform = `translate3d(${-P.W * (1 + slot)}px,0,0)`;
-    } else fin();
-  }
-  function boundary(slot) {
-    const dir = mode === 'rtl' ? -slot : slot, T = total();
+  function boundary(dir) {
+    const T = total();
     if (dir > 0) { if (cur >= T && hasNext()) gotoEp(1); else if (cur >= T) toast('已是最新一章'); }
     else { if (cur <= -1 && hasPrev()) gotoEp(-1); else if (cur <= 0) toast('已经是第一页'); }
   }
-  function step(dir) {   // +1 下一页 / -1 上一页
-    if (mode === 'scroll') return;
-    if (!P || P.busy) return;
-    const slot = mode === 'rtl' ? -dir : dir;
-    canGo(slot) ? commit(slot) : boundary(slot);
-  }
-  function onDown(e) { if (P.busy) return; P.down = { x: e.clientX, y: e.clientY, t: performance.now(), lock: null, dx: 0 }; P.moved = false; try { P.pager.setPointerCapture(e.pointerId); } catch {} }
-  function onMove(e) {
-    const d = P.down; if (!d) return;
-    const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (!d.lock) { if (Math.abs(dx) > 8 || Math.abs(dy) > 8) d.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; else return; }
-    if (d.lock !== 'x') return;
-    P.moved = true; d.dx = dx;
-    const slot = dx < 0 ? 1 : -1;
-    setX(canGo(slot) ? dx : dx * 0.3, false);
-  }
-  function onUp(e) {
-    const d = P && P.down; if (!d) return; P.down = null;
-    if (d.lock !== 'x') return;
-    const slot = d.dx < 0 ? 1 : -1, v = Math.abs(e.clientX - d.x) / Math.max(1, performance.now() - d.t);
-    const far = Math.abs(d.dx) > P.W * 0.22 || v > 0.45;
-    if (far && canGo(slot)) commit(slot);
-    else { setX(0, true); if (far) boundary(slot); }
+  function step(dir) {   // 逻辑方向：+1 下一页 / -1 上一页（rtl 的左右镜像由 direction:rtl 原生处理）
+    if (mode === 'scroll' || !P) return;
+    const from = P.target != null ? P.target : P.curK, k = from + dir;
+    if (k < 0 || k >= P.slides.length) { boundary(dir); return; }
+    P.target = k; clearTimeout(P.tmr); P.tmr = setTimeout(() => { if (P) P.target = null; }, 600);
+    jump(k, S.anim);
   }
   // 卡片里的按钮
   el.addEventListener('click', e => {
@@ -1030,7 +1003,6 @@ function ReaderView(el, id, order0, q) {
   }
   el.addEventListener('click', e => {
     if (e.target.closest('button,.rt,[data-act]')) return;
-    if (P && P.moved) { P.moved = false; return; }
     if (panel.classList.contains('on')) { panel.classList.remove('on'); return; }
     if (e.clientY < Math.max(90, innerHeight * 0.14)) { showUI(uiHidden); return; }   // 顶部：呼出/收起菜单
     if (!uiHidden) { showUI(false); return; }
@@ -1047,7 +1019,7 @@ function ReaderView(el, id, order0, q) {
     }
   };
   document.addEventListener('keydown', onKey);
-  const onResize = () => layout();
+  const onResize = () => { if (P) jump(P.curK, false); };
   window.addEventListener('resize', onResize);
 
   /* ---------- 工具条与设置 ---------- */
@@ -1057,7 +1029,7 @@ function ReaderView(el, id, order0, q) {
   sl.onchange = () => {
     const i = +sl.value - 1;
     if (mode === 'scroll') { if (i < chap.urls.length) { seek(chap, i); cur = i; updateUI(); save(); } else toast('该页还在加载'); }
-    else { cur = i; fillAll(); setX(0, false); updateUI(); save(); prefetch(); }
+    else if (P) jump(P.base + i, false);
   };
   $('#st', bot).onclick = e => { e.stopPropagation(); panel.classList.toggle('on'); syncPanel(); };
   const cfg = { mode: () => mode, tap: () => S.tap, anim: () => S.anim ? '1' : '0', wake: () => S.wake ? '1' : '0', quality: () => S.quality };
@@ -1171,6 +1143,9 @@ function MeView(el) {
 }
 
 /* ============ 启动 ============ */
+// 禁用页面缩放（双指放大、双击放大）。iOS Safari 无视 user-scalable=no，需要拦截它专有的手势事件
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
   if (e.data && e.data.type === 'app-updated') {
