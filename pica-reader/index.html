@@ -498,19 +498,20 @@ async function getCats(onUpdate) {
   return catsCache;
 }
 /* ---- 线路测速 ---- */
-const LINE_NAMES = { mirror: '镜像（国内）', official: '官方' };
+const LINE_NAMES = { mirror: '镜像（国内）', official: '官方（需代理）' };
 async function pingLine(name) {
-  const base = LINES[name]; let best = null, blocked = false;
+  const base = LINES[name]; let best = null, blocked = false, fast = false;
   for (let i = 0; i < 2; i++) {   // 第 1 次含 TLS 握手，取两次中较快的
     const t0 = performance.now();
     try { await api('auth/sign-in', { method: 'POST', body: { email: 'speedtest', password: 'speedtest' }, auth: false, base, quiet: true, timeout: 8000 }); }
     catch (e) {
       if (e.code === 'blocked') { blocked = true; break; }
+      if (e.code === 'net' && performance.now() - t0 < 6000) fast = true;   // 很快就失败 = 被浏览器(CORS)拦截，不是慢
       if (e.status !== 400) continue;          // 400 = 服务器正常回应（账号密码错误），计入耗时
     }
     const ms = Math.round(performance.now() - t0); best = best == null ? ms : Math.min(best, ms);
   }
-  return best != null ? best : (blocked ? '被拒绝' : '超时');
+  return best != null ? best : (blocked || fast ? '浏览器无法直连' : '超时');
 }
 function msClass(v) { return typeof v !== 'number' ? 'r' : v < 400 ? 'g' : v < 1000 ? 'y' : 'r'; }
 function HomeView(el) {
