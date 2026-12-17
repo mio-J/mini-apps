@@ -58,6 +58,25 @@ a{color:inherit;text-decoration:none}
 .cat img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s;display:block}
 .cat img.ok{opacity:1}
 .cat span{display:block;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 线路测速 */
+.linebox{margin:0 14px 4px;padding:10px 12px;border-radius:14px;background:var(--card);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.linebox>span{color:var(--dim)}
+.ln{border:1.5px solid transparent;border-radius:10px;padding:6px 10px;background:rgba(255,255,255,.06);cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;line-height:1.35;min-width:84px}
+.ln.on{border-color:var(--accent)}
+.ln b{font-size:13px;font-weight:600}
+.ln i{font-style:normal;font-size:12px}
+.ln i.g{color:var(--ok)}.ln i.y{color:#fbbf24}.ln i.r{color:#ff7a7a}.ln i.d{color:var(--dim)}
+.linebox .chip{margin-left:auto}
+/* 排行榜 */
+.rk{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.04)}
+.rk .cv{width:70px;flex:none}
+.rk .rn{font-style:normal;width:28px;flex:none;text-align:center;font-size:20px;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
+.rk .rn.n1{color:#ffd24a;font-size:24px}.rk .rn.n2{color:#cfd6e4;font-size:23px}.rk .rn.n3{color:#e29a63;font-size:22px}
+.rk .ri{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.rk .ri b{font-size:15px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rk .ri span{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .ri span.hot{color:var(--accent2)}
+.rlist{padding-bottom:20px}
 /* tab bar */
 #tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none;background:rgba(15,10,20,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid rgba(255,255,255,.06);padding-bottom:var(--sb)}
 #tabbar.on{display:flex}
@@ -148,6 +167,7 @@ a{color:inherit;text-decoration:none}
 <div id="app"></div>
 <nav id="tabbar">
   <a href="#/home" data-go="#/home" data-t="home"><i>🏠</i>首页</a>
+  <a href="#/rank" data-go="#/rank" data-t="rank"><i>🏆</i>排行</a>
   <a href="#/search" data-go="#/search" data-t="search"><i>🔍</i>搜索</a>
   <a href="#/fav" data-go="#/fav" data-t="fav"><i>❤️</i>收藏</a>
   <a href="#/me" data-go="#/me" data-t="me"><i>👤</i>我的</a>
@@ -198,8 +218,8 @@ function nonce() {
 }
 class ApiError extends Error { constructor(msg, status, code) { super(msg); this.status = status; this.code = code; } }
 
-async function api(path, { method = 'GET', body, auth = true } = {}) {
-  const base = lineBase();
+async function api(path, { method = 'GET', body, auth = true, base: baseOv, quiet = false, timeout } = {}) {
+  const base = baseOv || lineBase();
   for (let attempt = 0; ; attempt++) {
     const time = String(Math.floor(Date.now() / 1000)), n = nonce();
     const headers = {
@@ -211,24 +231,61 @@ async function api(path, { method = 'GET', body, auth = true } = {}) {
     };
     if (body !== undefined) headers['content-type'] = 'application/json; charset=UTF-8';
     if (auth && S.token) headers.authorization = S.token;
-    if (!S.proxy && S.line === 'official') headers['user-agent'] = 'okhttp/3.8.1';   // 官方域名要求；部分浏览器会忽略
+    if (base === LINES.official) headers['user-agent'] = 'okhttp/3.8.1';   // 官方域名要求；部分浏览器会忽略
     let res;
     try {
-      res = await fetch(base + '/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      res = await fetch(base + '/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: timeout ? AbortSignal.timeout(timeout) : undefined });
     } catch (e) {
-      if (attempt < 1) { await sleep(600); continue; }
+      if (attempt < 1 && !quiet) { await sleep(600); continue; }
       throw new ApiError(S.proxy ? '无法连接代理，请检查代理地址或网络' : '网络请求失败，请在「网络设置」里换一条线路试试', 0, 'net');
     }
     let j = null; try { j = await res.json(); } catch {}
     if (res.ok && j && j.code === 200) return j.data;
-    if (res.status >= 500 && attempt < 1) { await sleep(800); continue; }
+    if (res.status >= 500 && attempt < 1 && !quiet) { await sleep(800); continue; }
     const code = j && j.code || res.status;
-    if (res.status === 401 && auth && S.token) { onAuthLost(); throw new ApiError('登录已过期，请重新登录', 401, 'expired'); }
+    if (res.status === 401 && auth && S.token && !quiet) { onAuthLost(); throw new ApiError('登录已过期，请重新登录', 401, 'expired'); }
     if (res.status === 401) throw new ApiError('服务器拒绝了请求，请在「网络设置」里切换到「镜像」线路', 401, 'blocked');
     throw new ApiError((j && j.message) || ('请求失败 ' + res.status), res.status, code);
   }
 }
+/* ---- 本地数据缓存（IndexedDB）：列表/详情/章节/图片地址，二次进入秒开，断网也能看 ---- */
+const DB = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open('pica-cache', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => { const t = db.transaction('kv', mode); const out = fn(t.objectStore('kv')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); });
+  };
+  return {
+    get: k => tx('readonly', s => s.get(k)).catch(() => undefined),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => {}),
+    del: k => tx('readwrite', s => s.delete(k)).catch(() => {}),
+    clear: () => tx('readwrite', s => s.clear()).catch(() => {}),
+    async prune(maxAge) {   // 清掉过期条目
+      try {
+        const db = await open(), t = db.transaction('kv', 'readwrite'), now = Date.now();
+        t.objectStore('kv').openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (now - (c.value.t || 0) > maxAge) c.delete(); c.continue(); } };
+      } catch {}
+    },
+  };
+})();
+// ttl 内直接用缓存；swr=true 时过期缓存也先返回、后台刷新并回调 onUpdate；联网失败时退回旧缓存
+async function apiC(path, { ttl = 600000, swr = false, onUpdate } = {}) {
+  const key = 'v1:' + path, hit = await DB.get(key);
+  const age = hit ? Date.now() - hit.t : Infinity;
+  const fresh = async () => { const d = await api(path); DB.set(key, { t: Date.now(), d }); return d; };
+  if (hit && age < ttl) return hit.d;
+  if (hit && swr) { fresh().then(d => { if (onUpdate && JSON.stringify(d) !== JSON.stringify(hit.d)) onUpdate(d); }).catch(() => {}); return hit.d; }
+  try { return await fresh(); }
+  catch (e) { if (hit && e.code !== 'expired') return hit.d; throw e; }
+}
+DB.prune(7 * 864e5);
 function onAuthLost() {
+  DB.clear();
   S.token = ''; store.del('token');
   toast('登录已过期，请重新登录');
   nav('#/login', true);
@@ -274,7 +331,7 @@ document.addEventListener('click', e => {
   e.preventDefault();
   const h = a.dataset.go;
   if (h === location.hash) return;
-  const isTab = /^#\/(home|search|fav|me)$/.test(h) && /^#\/(home|search|fav|me)$/.test(location.hash);
+  const isTab = /^#\/(home|rank|search|fav|me)$/.test(h) && /^#\/(home|rank|search|fav|me)$/.test(location.hash);
   nav(h, isTab);
 });
 
@@ -304,6 +361,7 @@ function render() {
   switch (m[1]) {
     case 'login': factory = el => LoginView(el); break;
     case 'home': factory = el => HomeView(el); isTab = true; break;
+    case 'rank': factory = el => RankView(el, r.q); isTab = true; break;
     case 'search': factory = el => SearchView(el); isTab = true; break;
     case 'fav': factory = el => FavView(el); isTab = true; break;
     case 'me': factory = el => MeView(el); isTab = true; break;
@@ -323,7 +381,7 @@ function render() {
   if (isTab) for (const a of tabbar.children) a.classList.toggle('on', a.dataset.t === m[1]);
   // 清理：离开阅读器后销毁；缓存过多时淘汰最旧的
   for (const k of [...views.keys()]) if (k.startsWith('/read/') && k !== key) destroyView(k);
-  const evict = [...views.keys()].filter(k => k !== key && !/^\/(home|search|fav|me)$/.test(k));
+  const evict = [...views.keys()].filter(k => k !== key && !/^\/(home|rank|search|fav|me)$/.test(k));
   while (views.size > MAX_CACHE && evict.length) destroyView(evict.shift());
 }
 function destroyView(k) {
@@ -345,9 +403,9 @@ const topbar = (title, withBack = true, extra = '') =>
 document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
 // 无限滚动网格。fetcher(page) -> {docs, pages}
-function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容' } = {}) {
-  root.innerHTML = '<div class="grid"></div><div class="more"></div>';
-  const grid = $('.grid', root), more = $('.more', root);
+function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', render, cls = 'grid' } = {}) {
+  root.innerHTML = `<div class="${cls}"></div><div class="more"></div>`;
+  const grid = root.firstElementChild, more = $('.more', root);
   let page = 0, pages = 1, loading = false, gen = 0, count = 0;
   const io = new IntersectionObserver(es => { if (es[0].isIntersecting) next(); }, { root: scroller, rootMargin: '600px' });
   io.observe(more);
@@ -359,7 +417,7 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容' } = 
       const r = await fetcher(page + 1);
       if (g !== gen) return;
       page = r.page || page + 1; pages = r.pages || 1;
-      grid.insertAdjacentHTML('beforeend', r.docs.map(cardHtml).join(''));
+      grid.insertAdjacentHTML('beforeend', r.docs.map((c, i) => (render || cardHtml)(c, count + i)).join(''));
       count += r.docs.length;
       more.textContent = page >= pages ? (count ? '— 到底了 —' : '') : '';
       if (!count) more.innerHTML = `<div class="empty">${emptyText}</div>`;
@@ -381,29 +439,47 @@ function LoginView(el) {
     <img src="icon-192.png" alt=""><h1>漫画阅读器</h1>
     <input class="input" name="email" type="text" autocomplete="username" placeholder="账号（邮箱）" autocapitalize="off" value="${esc(S.email)}">
     <input class="input" name="pw" type="password" autocomplete="current-password" placeholder="密码">
+    <div class="linebox" id="lines" style="margin:0"></div>
     <div class="err" id="lerr"></div>
     <button class="btn pri" type="submit">登录</button>
     <details id="adv"><summary>网络设置（登录失败时展开）</summary>
-      <p class="hint">线路：镜像（国内可用）或官方域名。官方域名会拒绝大多数浏览器，只有配合代理才可靠。</p>
-      <select class="input" name="line"><option value="mirror">镜像线路（推荐，国内可用）</option><option value="official">官方线路</option></select>
       <p class="hint">高级：自建代理（<code>worker.js</code>）地址，填写后优先使用，留空即可。</p>
       <input class="input" name="proxy" placeholder="代理地址，如 https://xxx.workers.dev" value="${esc(S.proxy)}">
     </details>
     <p class="hint">需要已有账号；本应用不保存密码，仅在本机保存登录凭证。</p>
   </form>`;
   const f = $('form', el), err = $('#lerr', el);
-  f.line.value = S.line;
+  const lines = $('#lines', el); let res = {}, testing = false;
+  function drawLines() {
+    if (S.proxy || f.proxy.value.trim()) { lines.innerHTML = '<span>已填写自定义代理，将优先使用代理</span>'; return; }
+    lines.innerHTML = '<span>线路</span>' + Object.keys(LINES).map(k => {
+      const v = res[k];
+      const txt = v === undefined ? (testing ? '测速中…' : '未测速') : typeof v === 'number' ? v + ' ms' : v;
+      return `<button type="button" class="ln${S.line === k ? ' on' : ''}" data-l="${k}"><b>${LINE_NAMES[k]}</b><i class="${v === undefined ? 'd' : msClass(v)}">${txt}</i></button>`;
+    }).join('') + `<button type="button" class="chip" id="spd"${testing ? ' disabled' : ''}>${testing ? '测速中' : '测速'}</button>`;
+  }
+  async function speedTest() {
+    if (testing) return; testing = true; res = {}; drawLines();
+    await Promise.all(Object.keys(LINES).map(async k => { res[k] = await pingLine(k); drawLines(); }));
+    testing = false; drawLines();
+  }
+  lines.onclick = e => {
+    if (e.target.closest('#spd')) { speedTest(); return; }
+    const b = e.target.closest('[data-l]'); if (!b) return;
+    S.line = b.dataset.l; store.set('line', S.line); drawLines();
+  };
+  f.proxy.oninput = drawLines;
+  drawLines(); speedTest();
   f.onsubmit = async e => {
     e.preventDefault();
     const email = f.email.value.trim(), pw = f.pw.value;
     if (!email || !pw) { err.textContent = '请输入账号和密码'; return; }
     S.proxy = f.proxy.value.trim(); store.set('proxy', S.proxy);
-    S.line = f.line.value; store.set('line', S.line);
     const btn = $('button[type=submit]', f); btn.disabled = true; btn.textContent = '登录中…'; err.textContent = '';
     try {
       const d = await api('auth/sign-in', { method: 'POST', body: { email, password: pw }, auth: false });
       if (!d || !d.token) throw new ApiError('登录失败：未获得凭证（签名可能已失效）', 0);
-      S.token = d.token; S.email = email; store.set('token', S.token); store.set('email', email);
+      await DB.clear(); S.token = d.token; S.email = email; store.set('token', S.token); store.set('email', email);
       toast('登录成功');
       nav('#/home', true);
     } catch (e2) {
@@ -416,28 +492,47 @@ function LoginView(el) {
 
 /* ============ 首页 ============ */
 let catsCache;
-async function getCats() {
-  if (!catsCache) { const d = await api('categories'); catsCache = (d.categories || []).filter(c => !c.isWeb); }
+const catList = d => (d.categories || []).filter(c => !c.isWeb);
+async function getCats(onUpdate) {
+  if (!catsCache) catsCache = catList(await apiC('categories', { ttl: 864e5, swr: true, onUpdate: d => { catsCache = catList(d); onUpdate && onUpdate(catsCache); } }));
   return catsCache;
 }
+/* ---- 线路测速 ---- */
+const LINE_NAMES = { mirror: '镜像（国内）', official: '官方' };
+async function pingLine(name) {
+  const base = LINES[name]; let best = null, blocked = false;
+  for (let i = 0; i < 2; i++) {   // 第 1 次含 TLS 握手，取两次中较快的
+    const t0 = performance.now();
+    try { await api('auth/sign-in', { method: 'POST', body: { email: 'speedtest', password: 'speedtest' }, auth: false, base, quiet: true, timeout: 8000 }); }
+    catch (e) {
+      if (e.code === 'blocked') { blocked = true; break; }
+      if (e.status !== 400) continue;          // 400 = 服务器正常回应（账号密码错误），计入耗时
+    }
+    const ms = Math.round(performance.now() - t0); best = best == null ? ms : Math.min(best, ms);
+  }
+  return best != null ? best : (blocked ? '被拒绝' : '超时');
+}
+function msClass(v) { return typeof v !== 'number' ? 'r' : v < 400 ? 'g' : v < 1000 ? 'y' : 'r'; }
 function HomeView(el) {
   el.classList.add('tabv');
   el.innerHTML = `${topbar('发现', false)}
     <div class="sec">分类</div><div class="cats" id="cats"><div class="spin" style="grid-column:1/-1"></div></div>
-    <div class="sec">排行榜 <small id="lbtag"></small></div>
+    <div class="sec">排行榜 <small><a href="#/rank" data-go="#/rank" style="color:var(--accent2)">查看全部 ›</a></small></div>
     <div class="chips" id="lbtabs"><button class="chip on" data-tt="H24">24小时</button><button class="chip" data-tt="D7">7天</button><button class="chip" data-tt="D30">30天</button></div>
     <div class="hs" id="lb" style="margin-top:10px"></div>
     <div class="sec">随机推荐 <button class="chip" id="rnd">换一批</button></div>
     <div class="grid" id="rndg"></div>`;
-  getCats().then(cs => {
+  const drawCats = cs => {
     $('#cats', el).innerHTML = cs.map(c => `<a class="cat" href="#/list?k=cat&v=${encodeURIComponent(c.title)}" data-go="#/list?k=cat&v=${encodeURIComponent(c.title)}"><div class="ci">${imgTag(thumbUrl(c.thumb))}</div><span>${esc(c.title)}</span></a>`).join('');
-  }).catch(e => { $('#cats', el).innerHTML = `<div class="empty" style="grid-column:1/-1;padding:20px">${esc(e.message)}</div>`; });
+  };
+  getCats(drawCats).then(drawCats).catch(e => { $('#cats', el).innerHTML = `<div class="empty" style="grid-column:1/-1;padding:20px">${esc(e.message)}</div>`; });
   const lb = $('#lb', el); let lbTT = 'H24';
   async function loadLb() {
+    const show = d => { lb.innerHTML = (d.comics || []).map(cardHtml).join('') || '<div class="empty">暂无数据</div>'; };
     lb.innerHTML = '<div class="spin"></div>';
+    const tt = lbTT;
     try {
-      const d = await api(`comics/leaderboard?tt=${lbTT}&ct=VC`);
-      lb.innerHTML = (d.comics || []).map(cardHtml).join('') || '<div class="empty">暂无数据</div>';
+      show(await apiC(`comics/leaderboard?tt=${tt}&ct=VC`, { ttl: 20 * 60e3, swr: true, onUpdate: d => { if (tt === lbTT) show(d); } }));
     } catch (e) { lb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
   $('#lbtabs', el).onclick = e => {
@@ -456,6 +551,52 @@ function HomeView(el) {
   return {};
 }
 
+/* ============ 排行榜 ============ */
+const RANKS = [
+  ['H24', '24小时榜', 'lb'], ['D7', '7天榜', 'lb'], ['D30', '30天榜', 'lb'],
+  ['ld', '总爱心榜', 'sort'], ['vd', '总指名榜', 'sort'],
+];
+const nfmt = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n ?? 0);
+function rankRow(c, i) {
+  const cls = i < 3 ? ' n' + (i + 1) : '';
+  const cats = (c.categories || []).slice(0, 4).join(' · ');
+  const lk = c.totalLikes ?? c.likesCount, vw = c.totalViews ?? c.viewsCount;
+  return `<a class="rk" href="#/comic/${esc(c._id)}" data-go="#/comic/${esc(c._id)}">
+    <i class="rn${cls}">${i + 1}</i><div class="cv">${imgTag(thumbUrl(c.thumb))}</div>
+    <div class="ri"><b>${esc(c.title)}</b><span>${esc([c.author, c.finished ? '完结' : '连载'].filter(Boolean).join(' · '))}</span>
+    ${cats ? `<span>${esc(cats)}</span>` : ''}
+    <span class="hot">${c.leaderboardCount ? '🔥 ' + nfmt(c.leaderboardCount) + '　' : ''}${lk != null ? '❤ ' + nfmt(lk) : ''}${vw != null ? '　👁 ' + nfmt(vw) : ''}</span></div></a>`;
+}
+function RankView(el, q) {
+  el.classList.add('tabv');
+  let cur = RANKS.find(r => r[0] === q.get('tt')) || RANKS[0], grid = null, gen = 0;
+  el.innerHTML = `${topbar('排行榜', false)}
+    <div class="chips" id="rtabs" style="margin-bottom:6px">${RANKS.map(r => `<button class="chip${r === cur ? ' on' : ''}" data-r="${r[0]}">${r[1]}</button>`).join('')}</div>
+    <div id="rl" class="rlist"></div>`;
+  const box = $('#rl', el);
+  function load() {
+    const g = ++gen;
+    if (grid) { grid.destroy(); grid = null; }
+    el.scrollTop = 0;
+    if (cur[2] === 'sort') {
+      grid = InfiniteGrid(box, el, async p => pageOf(await apiC(`comics?page=${p}&s=${cur[0]}`, { ttl: 30 * 60e3 }), 'comics'), { render: rankRow, cls: 'rlist-in', emptyText: '暂无数据' });
+      grid.reset(); return;
+    }
+    const show = d => { if (g !== gen) return; box.innerHTML = (d.comics || []).map(rankRow).join('') || '<div class="empty">暂无数据</div>'; };
+    box.innerHTML = '<div class="spin"></div>';
+    apiC(`comics/leaderboard?tt=${cur[0]}&ct=VC`, { ttl: 20 * 60e3, swr: true, onUpdate: show }).then(show)
+      .catch(e => { if (g === gen) box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  }
+  $('#rtabs', el).onclick = e => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    cur = RANKS.find(r => r[0] === b.dataset.r);
+    for (const c of $('#rtabs', el).children) c.classList.toggle('on', c === b);
+    load();
+  };
+  load();
+  return { destroy: () => grid && grid.destroy() };
+}
+
 /* ============ 通用列表页：分类 / 搜索词 ============ */
 const SORTS = [['dd', '最新'], ['da', '最旧'], ['ld', '最多爱心'], ['vd', '最多指名']];
 function ListView(el, q) {
@@ -464,7 +605,7 @@ function ListView(el, q) {
   el.innerHTML = `${topbar(val)}<div class="chips" id="sorts" style="margin-bottom:12px">${SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
   const fetcher = async p => {
     const d = kind === 'cat'
-      ? await api(`comics?page=${p}&c=${encodeURIComponent(val)}&s=${sort}`)
+      ? await apiC(`comics?page=${p}&c=${encodeURIComponent(val)}&s=${sort}`, { ttl: 10 * 60e3 })
       : await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: { keyword: val, sort } });
     return pageOf(d, 'comics');
   };
@@ -492,7 +633,7 @@ function SearchView(el) {
     $('#sh', el).innerHTML = hist().map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join('') || '<span class="hint" style="padding:0 14px">暂无</span>';
   };
   drawHist();
-  api('keywords').then(d => { $('#hot', el).innerHTML = (d.keywords || []).map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join(''); }).catch(() => {});
+  apiC('keywords', { ttl: 864e5 }).then(d => { $('#hot', el).innerHTML = (d.keywords || []).map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join(''); }).catch(() => {});
   let sort = 'dd', kw = '', grid = null;
   $('#sorts', el).innerHTML = SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('');
   function run(k) {
@@ -529,10 +670,10 @@ function FavView(el) {
 const epsCache = new Map();
 async function loadEps(id) {
   if (epsCache.has(id)) return epsCache.get(id);
-  const first = pageOf(await api(`comics/${id}/eps?page=1`), 'eps');
+  const first = pageOf(await apiC(`comics/${id}/eps?page=1`, { ttl: 10 * 60e3 }), 'eps');
   let docs = [...first.docs];
   if (first.pages > 1) {
-    const rest = await Promise.all(Array.from({ length: first.pages - 1 }, (_, i) => api(`comics/${id}/eps?page=${i + 2}`).then(d => pageOf(d, 'eps').docs)));
+    const rest = await Promise.all(Array.from({ length: first.pages - 1 }, (_, i) => apiC(`comics/${id}/eps?page=${i + 2}`, { ttl: 10 * 60e3 }).then(d => pageOf(d, 'eps').docs)));
     rest.forEach(r => docs.push(...r));
   }
   docs.sort((a, b) => a.order - b.order);
@@ -576,13 +717,13 @@ function DetailView(el, id) {
     b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${id}/${x.dataset.o}`));
     $('#fv', b).onclick = async ev => {
       ev.target.disabled = true;
-      try { await api(`comics/${id}/favourite`, { method: 'POST' }); c.isFavourite = !c.isFavourite; toast(c.isFavourite ? '已收藏' : '已取消收藏'); window.dispatchEvent(new Event('favchange')); }
+      try { await api(`comics/${id}/favourite`, { method: 'POST' }); DB.del('v1:comics/' + id); c.isFavourite = !c.isFavourite; toast(c.isFavourite ? '已收藏' : '已取消收藏'); window.dispatchEvent(new Event('favchange')); }
       catch (e) { toast(e.message); }
       draw(); loadRec();
     };
     $('#lk', b).onclick = async ev => {
       ev.target.disabled = true;
-      try { await api(`comics/${id}/like`, { method: 'POST' }); c.isLiked = !c.isLiked; toast(c.isLiked ? '已点赞' : '已取消点赞'); }
+      try { await api(`comics/${id}/like`, { method: 'POST' }); DB.del('v1:comics/' + id); c.isLiked = !c.isLiked; toast(c.isLiked ? '已点赞' : '已取消点赞'); }
       catch (e) { toast(e.message); }
       draw(); loadRec();
     };
@@ -592,13 +733,13 @@ function DetailView(el, id) {
   async function loadRec() {
     const box = $('#rec', el); if (!box) return;
     if (recHtml) { box.innerHTML = recHtml; return; }
-    try { const d = await api(`comics/${id}/recommendation`); recHtml = (d.comics || []).map(cardHtml).join('') || '<span class="hint">暂无</span>'; }
+    try { const d = await apiC(`comics/${id}/recommendation`, { ttl: 3600e3 }); recHtml = (d.comics || []).map(cardHtml).join('') || '<span class="hint">暂无</span>'; }
     catch { recHtml = '<span class="hint">推荐加载失败</span>'; }
     const b2 = $('#rec', el); if (b2) b2.innerHTML = recHtml;
   }
   (async () => {
     try {
-      const [d, e] = await Promise.all([api(`comics/${id}`), loadEps(id)]);
+      const [d, e] = await Promise.all([apiC(`comics/${id}`, { ttl: 5 * 60e3, swr: true, onUpdate: nd => { if (nd.comic) { comic = nd.comic; draw(); } } }), loadEps(id)]);
       comic = d.comic; eps = e; draw();
     } catch (e) {
       $('#body', el).innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" id="rt">重试</button></div>`;
@@ -776,12 +917,12 @@ function ReaderView(el, id, order, q) {
   /* --- 加载 --- */
   (async () => {
     try {
-      const [list, detail] = await Promise.all([loadEps(id), api(`comics/${id}`).then(d => d.comic).catch(() => null)]);
+      const [list, detail] = await Promise.all([loadEps(id), apiC(`comics/${id}`, { ttl: 30 * 60e3 }).then(d => d.comic).catch(() => null)]);
       eps = list; epIdx = eps.findIndex(e => e.order === order); comicMeta = detail || { title: '漫画', thumb: null };
       if (epIdx < 0) throw new ApiError('章节不存在', 404);
       $('#rt', top).textContent = `${comicMeta.title} · ${eps[epIdx].title}`;
       body.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
-      const first = await api(`comics/${id}/order/${order}/pages?page=1`);
+      const first = await apiC(`comics/${id}/order/${order}/pages?page=1`, { ttl: 30 * 60e3 });
       if (!alive()) return;
       const pg = first.pages; total = pg.total || pg.docs.length;
       const push = docs => docs.forEach(d => imgs.push(thumbUrl(d.media)));
@@ -799,7 +940,7 @@ function ReaderView(el, id, order, q) {
       for (let p = 2; p <= pg.pages; p++) {
         if (!alive()) return;
         let d;
-        for (let t = 0; t < 3; t++) { try { d = await api(`comics/${id}/order/${order}/pages?page=${p}`); break; } catch (e) { if (t === 2) { toast('部分页面加载失败：' + e.message); } else await sleep(800); } }
+        for (let t = 0; t < 3; t++) { try { d = await apiC(`comics/${id}/order/${order}/pages?page=${p}`, { ttl: 30 * 60e3 }); break; } catch (e) { if (t === 2) { toast('部分页面加载失败：' + e.message); } else await sleep(800); } }
         if (!d) break;
         const start = imgs.length; push(d.pages.docs);
         if (mode === 'scroll') { for (let i = start; i < imgs.length; i++) appendScroll(i); trySeek(); }
@@ -847,7 +988,7 @@ function MeView(el) {
         <label>API 线路<select id="s-ln"><option value="mirror">镜像（国内）</option><option value="official">官方</option></select></label>
         <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
       </div>
-      <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后返回页面重新进入漫画生效。</p>
+      <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后重新进入漫画生效。线路速度可在首页测。</p>
       <div style="padding:6px 14px 20px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>`;
     $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel; $('#s-ln', el).value = S.line;
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
@@ -858,7 +999,7 @@ function MeView(el) {
     $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
     $('#lo', el).onclick = () => {
       if (!confirm('退出登录？')) return;
-      S.token = ''; store.del('token'); views.forEach((v, k) => destroyView(k)); nav('#/login', true);
+      DB.clear(); S.token = ''; store.del('token'); views.forEach((v, k) => destroyView(k)); nav('#/login', true);
     };
     loadProfile();
   };
@@ -885,6 +1026,13 @@ function MeView(el) {
 
 /* ============ 启动 ============ */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data && e.data.type === 'app-updated') {
+    const t = $('#toast'); t.textContent = '有新版本，点这里刷新'; t.classList.add('on'); t.style.pointerEvents = 'auto';
+    t.onclick = () => location.reload();
+    clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove('on'); t.style.pointerEvents = ''; t.onclick = null; }, 12000);
+  }
+});
 render();
 </script>
 </body>
