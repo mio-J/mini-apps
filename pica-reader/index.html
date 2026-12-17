@@ -18,7 +18,9 @@
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--tab:56px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}   /* 只允许平移：禁止双指缩放与双击放大 */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html{background:var(--bg)}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;top:0;left:0;width:100%;height:var(--appH,100%);transform:translateZ(0)}   /* 变换过的 body 是所有 fixed 元素的参照，整个界面跟随 --appH */
 button,input,select{font:inherit;color:inherit}
 a{color:inherit;text-decoration:none}
 .view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;visibility:hidden;z-index:0;background:var(--bg);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
@@ -206,6 +208,15 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
+// 整个应用的可视高度：iOS 主屏幕网页应用有时会把视口算得比屏幕矮（底部出现黑边），这里直接取屏幕实际高度
+function fitHeight() {
+  const st = navigator.standalone || (matchMedia && matchMedia('(display-mode: standalone)').matches);
+  let h = innerHeight;
+  if (st && innerWidth < innerHeight && screen.height > h && screen.height - h < 140) h = screen.height;
+  document.documentElement.style.setProperty('--appH', h + 'px');
+}
+fitHeight(); addEventListener('resize', fitHeight); addEventListener('orientationchange', () => setTimeout(fitHeight, 300)); addEventListener('pageshow', fitHeight);
+const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · 应用高度 ${getComputedStyle(document.documentElement).getPropertyValue('--appH').trim()} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1263,7 +1274,8 @@ function MeView(el) {
         <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
       </div>
       <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后重新进入漫画生效。线路速度可在首页测。</p>
-      <div style="padding:6px 14px 20px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>`;
+      <div style="padding:6px 14px 10px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>
+      <div class="hint" style="padding:0 14px 20px;text-align:center;font-size:11px">${esc(viewInfo())}</div>`;
     $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel; $('#s-ln', el).value = S.line;
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
     $('#s-q', el).onchange = e => { S.quality = e.target.value; store.set('quality', S.quality); };
