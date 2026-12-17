@@ -82,13 +82,13 @@ a{color:inherit;text-decoration:none}
 .ln i.g{color:var(--ok)}.ln i.y{color:#fbbf24}.ln i.r{color:#ff7a7a}.ln i.d{color:var(--dim)}
 .linebox .chip{margin-left:auto}
 /* 排行榜 */
-.rk{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.04)}
-.rk .cv{width:70px;flex:none}
-.rk .rn{font-style:normal;width:28px;flex:none;text-align:center;font-size:20px;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
+.rk{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.04)}
+.rk .cv{width:124px;flex:none;border-radius:12px}
+.rk .rn{font-style:normal;width:26px;flex:none;text-align:center;font-size:20px;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
 .rk .rn.n1{color:#ffd24a;font-size:24px}.rk .rn.n2{color:#cfd6e4;font-size:23px}.rk .rn.n3{color:#e29a63;font-size:22px}
-.rk .ri{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
-.rk .ri b{font-size:15px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.rk .ri span{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .ri{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px}
+.rk .ri b{font-size:16px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rk .ri span{font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rk .ri span.hot{color:var(--accent2)}
 .rlist{padding-bottom:20px}
 /* tab bar */
@@ -216,7 +216,7 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 21;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 22;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -728,7 +728,7 @@ function rankRow(c, i) {
   const cats = (c.categories || []).slice(0, 4).join(' · ');
   const lk = c.totalLikes ?? c.likesCount, vw = c.totalViews ?? c.viewsCount;
   return `<a class="rk" href="#/comic/${esc(c._id)}" data-go="#/comic/${esc(c._id)}">
-    <i class="rn${cls}">${i + 1}</i><div class="cv">${imgTag(thumbUrl(c.thumb))}</div>
+    <i class="rn${cls}">${i + 1}</i><div class="cv">${imgTag(thumbUrl(c.thumb))}<div class="pop">${popHtml(vw, lk)}</div></div>
     <div class="ri"><b>${esc(c.title)}</b><span>${esc([c.author, c.finished ? '完结' : '连载'].filter(Boolean).join(' · '))}</span>
     ${cats ? `<span>${esc(cats)}</span>` : ''}
     <span class="hot">${c.leaderboardCount ? '🔥 ' + nfmt(c.leaderboardCount) + '　' : ''}${lk != null ? '❤ ' + nfmt(lk) : ''}${vw != null ? '　👁 ' + nfmt(vw) : ''}</span></div></a>`;
