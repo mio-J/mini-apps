@@ -41,6 +41,11 @@ a{color:inherit;text-decoration:none}
 .cv img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}
 .cv img.ok{opacity:1}
 .pop{position:absolute;left:6px;bottom:6px;display:flex;gap:7px;background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-radius:7px;font-size:11px;line-height:1.5;padding:1px 7px;color:#fff;white-space:nowrap;pointer-events:none}.pop:empty{visibility:hidden}
+.rkn{position:absolute;left:0;top:0;min-width:28px;text-align:center;padding:2px 9px 3px;border-radius:12px 0 12px 0;background:rgba(0,0,0,.68);color:#fff;font-style:normal;font-weight:800;font-size:14px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.rkn.n1{background:#ffc83d;color:#3a2500}.rkn.n2{background:#cfd6e4;color:#202633}.rkn.n3{background:#e29a63;color:#2e1604}
+.upb{position:absolute;right:6px;top:6px;background:#ff3b30;color:#fff;border-radius:9px;font-size:12px;font-weight:700;padding:2px 9px;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.shi{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.66);border-radius:9px;font-size:12px;padding:3px 10px;color:#fff;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.card .cs.rd{color:var(--accent2)}
 .cv .bd{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);border-radius:6px;font-size:11px;padding:1px 6px;color:#ffd}
 @keyframes sh{to{background-position:-200% 0}}
 .ct{margin-top:7px;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -137,8 +142,8 @@ a{color:inherit;text-decoration:none}
 .cmt .sub{margin-top:6px;border-left:2px solid rgba(255,255,255,.08);padding-left:4px}.cmt .sub .cmt{padding:8px 0 8px 8px;border:0}.cmt .sub .av{width:26px;height:26px;font-size:12px}
 .gtop{padding:0 14px}.gtop .btn{width:100%;margin-bottom:10px;font-size:14px;padding:10px}
 .pgfab{position:sticky;bottom:calc(var(--tab) + var(--sb) + 14px);height:0;display:flex;justify-content:flex-end;padding-right:14px;pointer-events:none;z-index:6}
-.view:not(.tabv) .pgfab{bottom:calc(var(--sb) + 14px)}.pgfab[hidden]{display:none}
-.pgb{pointer-events:auto;transform:translateY(-100%);background:rgba(20,14,28,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);color:var(--fg);border-radius:999px;padding:9px 15px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.4);cursor:pointer}
+.view:not(.tabv) .pgfab{bottom:calc(var(--sb) + 14px)}.view.tabv .pgfab{bottom:6px}.pgfab[hidden]{display:none}
+.pgb{pointer-events:auto;transform:translateY(-100%);background:rgba(20,14,28,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);color:var(--fg);border-radius:999px;padding:9px 15px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.4);cursor:pointer}
 .dlg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:24px}
 .dbox{width:100%;max-width:320px;background:var(--bg2);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
 .dbox h3{margin:0;font-size:17px}.dbox p{margin:0}.dbox .input{text-align:center;font-size:20px}
@@ -209,15 +214,14 @@ a{color:inherit;text-decoration:none}
 <div id="app"></div>
 <nav id="tabbar">
   <a href="#/home" data-go="#/home" data-t="home"><i>🏠</i>首页</a>
-  <a href="#/rank" data-go="#/rank" data-t="rank"><i>🏆</i>排行</a>
   <a href="#/search" data-go="#/search" data-t="search"><i>🔍</i>搜索</a>
-  <a href="#/fav" data-go="#/fav" data-t="fav"><i>❤️</i>收藏</a>
+  <a href="#/fav" data-go="#/fav" data-t="fav"><i>📚</i>书架</a>
   <a href="#/me" data-go="#/me" data-t="me"><i>👤</i>我的</a>
 </nav>
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = 2;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 3;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -372,24 +376,30 @@ const Hist = {
   },
   clear() { store.del('hist'); window.dispatchEvent(new Event('histchange')); },
 };
-const Fav = {
+const Fav = {   // 书架（存储键沿用 fav）
   all() { return store.get('fav', []); },
   has(id) { return this.all().some(f => f.id === id); },
   toggle(c) {
     let list = this.all();
     if (this.has(c.id)) list = list.filter(f => f.id !== c.id);
-    else list.unshift({ id: c.id, name: c.name, author: c.author, cover: c.cover, t: Date.now() });
+    else list.unshift({ id: c.id, name: c.name, author: c.author, cover: c.cover, seen: c.seen ?? null, t: Date.now() });
     store.set('fav', list); window.dispatchEvent(new Event('favchange'));
     return this.has(c.id);
   },
+  patch(id, o) { const list = this.all(), f = list.find(x => x.id === id); if (!f) return; Object.assign(f, o); store.set('fav', list); },
 };
+const Meta = {   // 书架里每部漫画最近一次查到的总话数
+  get(id) { return store.get('meta', {})[id]; },
+  set(id, v) { const m = store.get('meta', {}); m[id] = v; store.set('meta', m); },
+};
+const mainCount = d => ((d.groups || []).find(g => g.key === 'default') || (d.groups || [])[0] || { chapters: [] }).chapters.length;
 
 /* ============ 路由与视图管理 ============ */
 const app = $('#app'), tabbar = $('#tabbar');
 const views = new Map();
 const MAX_CACHE = 10;
 let curKey = null;
-const TABS = /^\/(home|rank|search|fav|me)$/;
+const TABS = /^\/(home|search|fav|me)$/;
 
 function nav(hash, replace) {
   const d = (history.state?.d || 0) + (replace ? 0 : 1);
@@ -405,7 +415,7 @@ document.addEventListener('click', e => {
   e.preventDefault();
   const h = a.dataset.go;
   if (h === location.hash) return;
-  nav(h, /^#\/(home|rank|search|fav|me)$/.test(h) && /^#\/(home|rank|search|fav|me)$/.test(location.hash));
+  nav(h, /^#\/(home|search|fav|me)$/.test(h) && /^#\/(home|search|fav|me)$/.test(location.hash));
 });
 function parseRoute() {
   const raw = location.hash.slice(1) || '/home';
@@ -426,9 +436,9 @@ function render() {
   const m = r.path.split('/');
   switch (m[1]) {
     case 'home': factory = el => HomeView(el); isTab = true; break;
-    case 'rank': factory = el => RankView(el); isTab = true; break;
+    case 'rank': factory = el => RankView(el, r.q); break;
     case 'search': factory = el => SearchView(el); isTab = true; break;
-    case 'fav': factory = el => FavView(el); isTab = true; break;
+    case 'fav': factory = el => ShelfView(el); isTab = true; break;
     case 'me': factory = el => MeView(el); isTab = true; break;
     case 'list': factory = el => ListView(el, r.q); break;
     case 'comic': factory = el => DetailView(el, m[2]); key = '/comic/' + m[2]; break;
@@ -494,7 +504,7 @@ function restoreLast() {   // 只在“全新启动、地址里没有页面”�
   let st = ST.filter(Boolean);
   if (!st.length || st[st.length - 1].split('?')[0] !== l.h.split('?')[0]) st = [l.h];
   st[st.length - 1] = h;
-  if (!/^#\/(home|rank|search|fav|me)$/.test(st[0])) st.unshift('#/home');
+  if (!/^#\/(home|search|fav|me)$/.test(st[0])) st.unshift('#/home');
   history.replaceState({ d: 0 }, '', st[0]);
   for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
   ST = st;
@@ -629,37 +639,50 @@ const chipRow = (id, arr, cur, attr) => `<div class="chips" id="${id}" style="ma
 const setOn = (box, btn) => { for (const x of box.children) x.classList.toggle('on', x === btn); };
 const lnk = h => `href="${h}" data-go="${h}"`;
 
-/* ============ 首页 ============ */
+/* ============ 首页（含排行榜） ============ */
+const RANKS = [['day', '日榜'], ['week', '周榜'], ['month', '月榜'], ['total', '总榜']];
+const rankCard = (c, i) => `<a class="card" ${lnk('#/comic/' + esc(c.id))}><div class="cv">${c.cover ? imgTag(c.cover) : ''}<i class="rkn${i < 3 ? ' n' + (i + 1) : ''}">${i + 1}</i>${popBadge(c.popular)}</div>
+  <div class="ct">${esc(c.name)}</div><div class="cs">${esc(c.author || '')}</div></a>`;
 function HomeView(el) {
   el.classList.add('tabv');
+  let ro = 'week';
   el.innerHTML = `${topbar('发现', false)}
     <div class="scs"><a class="sc" ${lnk('#/list?region=1&n=' + enc('韩漫'))}><b>韩漫</b><span>长条彩漫</span></a><a class="sc" ${lnk('#/list?region=0&n=' + enc('日漫'))}><b>日漫</b><span>经典连载</span></a></div>
+    <div class="sec">排行榜 <small><a class="chip" id="rkall" ${lnk('#/rank?o=week')}>完整榜单 ›</a></small></div>
+    ${chipRow('rt', RANKS, ro, 'o')}<div class="hs" id="rk"><div class="spin"></div></div>
     <div class="sec">题材</div><div class="chips wrap" id="th"><span class="hint" style="padding:0 14px">加载中…</span></div>
-    <div class="sec">人气推荐</div><div class="hs" id="pop"><div class="spin"></div></div>
     <div class="sec">最近更新</div><div id="latest"></div>`;
+  let rgen = 0;
+  function loadRank() {
+    const g = ++rgen, box = $('#rk', el);
+    box.innerHTML = '<div class="spin"></div>';
+    const a = $('#rkall', el); a.href = '#/rank?o=' + ro; a.dataset.go = '#/rank?o=' + ro;
+    capi(rankUrl(1, ro), { ttl: 20 * 60e3 }).then(d => { if (g === rgen) box.innerHTML = listPage(d).docs.slice(0, 15).map(rankCard).join(''); })
+      .catch(e => { if (g === rgen) box.innerHTML = `<span class="hint" style="padding:0 14px">${esc(e.message)}</span>`; });
+  }
+  el.addEventListener('click', e => {
+    const b = e.target.closest('#rt [data-o]');
+    if (b) { ro = b.dataset.o; setOn($('#rt', el), b); loadRank(); }
+  });
+  loadRank();
   getThemes().then(ts => {
     $('#th', el).innerHTML = ts.map(t => `<a class="chip" ${lnk('#/list?theme=' + enc(t.path_word) + '&n=' + enc(t.name))}>${esc(t.name)}</a>`).join('');
   }).catch(e => { $('#th', el).innerHTML = `<span class="hint" style="padding:0 14px">${esc(e.message)}</span>`; });
-  capi(`/api/v3/comics?limit=12&offset=0&ordering=-popular&platform=3`, { ttl: 30 * 60e3 })
-    .then(d => { $('#pop', el).innerHTML = listPage(d, 12).docs.map(cardHtml).join(''); })
-    .catch(e => { $('#pop', el).innerHTML = `<span class="hint">${esc(e.message)}</span>`; });
   const g = InfiniteGrid($('#latest', el), el, async p => listPage(await capi(listUrl(p, {}), { ttl: 5 * 60e3 })), { emptyText: '暂无内容' });
   g.reset();
   return { destroy: () => g.destroy() };
 }
 
-/* ============ 排行榜 ============ */
-const RANKS = [['day', '日榜'], ['week', '周榜'], ['month', '月榜'], ['total', '总榜']];
+/* ============ 完整排行榜（从首页进入） ============ */
 function rankRow(c, i) {
   const cls = i < 3 ? ' n' + (i + 1) : '';
   return `<a class="rk" ${lnk('#/comic/' + esc(c.id))}>
     <i class="rn${cls}">${i + 1}</i><div class="cv">${c.cover ? imgTag(c.cover) : ''}${popBadge(c.popular)}</div>
     <div class="ri"><b>${esc(c.name)}</b><span>${esc(c.author || '')}</span>${c.upd ? `<span class="hot">更新 ${esc(c.upd)}</span>` : ''}</div></a>`;
 }
-function RankView(el) {
-  el.classList.add('tabv');
-  let o = 'week', grid = null;
-  el.innerHTML = `${topbar('排行榜', false)}${chipRow('rt', RANKS, o, 'o')}<div id="rl" class="rlist"></div>`;
+function RankView(el, q) {
+  let o = RANKS.some(r => r[0] === q.get('o')) ? q.get('o') : 'week', grid = null;
+  el.innerHTML = `${topbar('排行榜')}${chipRow('rt', RANKS, o, 'o')}<div id="rl" class="rlist"></div>`;
   function load() {
     if (grid) grid.destroy();
     el.scrollTop = 0;
@@ -727,19 +750,54 @@ function SearchView(el) {
   return { destroy: () => grid && grid.destroy() };
 }
 
-/* ============ 收藏（保存在本机） ============ */
-function FavView(el) {
+/* ============ 书架（保存在本机）：记录看到哪，点一下自动续上，并提示更新了几话 ============ */
+async function fetchMeta(id) {
+  const r = await capi(`/api/v3/comic2/${encodeURIComponent(id)}?platform=3`, { ttl: 10 * 60e3 });
+  const gs = (r && r.groups) || {};
+  return { n: (gs.default || Object.values(gs)[0] || {}).count || 0, t: Date.now() };
+}
+function ShelfView(el) {
   el.classList.add('tabv');
-  const draw = () => {
-    const list = Fav.all();
-    el.innerHTML = `${topbar('我的收藏', false)}` + (list.length
-      ? `<div class="grid">${list.map(cardHtml).join('')}</div><p class="hint" style="text-align:center;padding:18px">收藏保存在本机浏览器，不会同步到其他设备</p>`
-      : '<div class="empty">还没有收藏<br>在漫画详情页点「收藏」即可</div>');
+  const rows = () => Fav.all().map(f => {
+    const h = Hist.get(f.id), n = (Meta.get(f.id) || {}).n || 0;
+    return { f, h, n, upd: n && f.seen != null ? Math.max(0, n - f.seen) : 0 };
+  }).sort((a, b) => (b.upd > 0) - (a.upd > 0) || ((b.h && b.h.t) || b.f.t) - ((a.h && a.h.t) || a.f.t));
+  const card = ({ f, h, n, upd }) => {
+    const href = h ? `#/read/${esc(f.id)}/${h.ep}?p=${h.page || 0}` : `#/comic/${esc(f.id)}`;
+    const line = h ? '看到：' + (h.epTitle || '第' + h.ep + '话') : '还没开始看';
+    const cnt = n ? `共 ${n} 话${upd ? '' : ' · 已是最新'}` : '检查更新中…';
+    return `<a class="card" href="${href}" data-go="${href}"><div class="cv">${f.cover ? imgTag(f.cover) : ''}${upd ? `<span class="upb">更新 ${upd} 话</span>` : ''}<span class="shi" data-go="#/comic/${esc(f.id)}">详情</span></div>
+      <div class="ct">${esc(f.name)}</div><div class="cs rd">${esc(line)}</div><div class="cs">${esc(cnt)}</div></a>`;
   };
-  draw();
-  const on = () => draw();
-  window.addEventListener('favchange', on);
-  return { destroy: () => window.removeEventListener('favchange', on) };
+  const draw = () => {
+    const y = el.scrollTop, list = rows();
+    el.innerHTML = `${topbar('我的书架', false)}` + (list.length
+      ? `<div class="grid">${list.map(card).join('')}</div><p class="hint" style="text-align:center;padding:18px">点封面直接从上次看到的地方继续；右下角「详情」可看章节。书架保存在本机浏览器，不会同步到其他设备</p>`
+      : '<div class="empty">书架还是空的<br>在漫画详情页点「加入书架」即可</div>');
+    el.scrollTop = y;
+  };
+  let gen = 0;
+  async function refresh() {
+    const g = ++gen, todo = Fav.all().map(f => f.id);
+    let k = 0;
+    const worker = async () => {
+      while (k < todo.length && g === gen) {
+        const id = todo[k++];
+        try {
+          const m = await fetchMeta(id);
+          Meta.set(id, m);
+          const f = Fav.all().find(x => x.id === id);
+          if (f && f.seen == null) Fav.patch(id, { seen: m.n });   // 之前加入、还没有记录的，以现在为准，不显示更新
+        } catch {}
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (g === gen && curKey === '/fav') draw();
+  }
+  draw(); refresh();
+  const on = () => { if (curKey === '/fav') draw(); };
+  window.addEventListener('favchange', on); window.addEventListener('histchange', on);
+  return { onShow: () => { draw(); refresh(); }, destroy: () => { gen++; window.removeEventListener('favchange', on); window.removeEventListener('histchange', on); } };
 }
 
 /* ============ 漫画详情 ============ */
@@ -760,7 +818,7 @@ function DetailView(el, id) {
           ${d.alias ? `<p>${esc(d.alias)}</p>` : ''}
           ${d.authors.length ? `<p>作者：${d.authors.map(a => `<a ${lnk(a.pw ? '#/list?author=' + enc(a.pw) + '&n=' + enc(a.name) : '#/list?q=' + enc(a.name) + '&qt=author&n=' + enc(a.name))}>${esc(a.name)}</a>`).join(' ')}</p>` : ''}
           <p>🔥 ${esc(d.heat || '-')}${d.status ? ' · ' + esc(d.status) : ''}</p>${d.updated ? `<p>更新：${esc(d.updated)}</p>` : ''}</div></div>
-      <div class="acts">${ri ? `<button class="btn pri" id="rd">${esc(ri.label)}</button>` : '<button class="btn pri" disabled>暂无章节</button>'}<button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '★ 已收藏' : '☆ 收藏'}</button></div>
+      <div class="acts">${ri ? `<button class="btn pri" id="rd">${esc(ri.label)}</button>` : '<button class="btn pri" disabled>暂无章节</button>'}<button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '✓ 已在书架' : '＋ 加入书架'}</button></div>
       <div class="chips wrap" style="margin-bottom:12px">${d.themes.map(t => `<a class="chip" ${lnk('#/list?theme=' + enc(t.pw) + '&n=' + enc(t.name))}>${esc(t.name)}</a>`).join('')}</div>
       ${d.intro ? `<div class="desc clip" id="ds">${esc(d.intro)}</div>` : ''}
       ${eps.length ? `<div class="sec">章节（${eps.length}） <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
@@ -773,10 +831,10 @@ function DetailView(el, id) {
     const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');
     const rt = $('#rt', b); if (rt) rt.onclick = async () => { await DB.del('v1:detail2:' + id); destroyView('/comic/' + id); render(); };
     b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${d.id}/${x.dataset.o}`));
-    $('#fv', b).onclick = () => { const on = Fav.toggle({ id: d.id, name: d.name, author: d.authors.map(a => a.name).join(' / '), cover: d.cover }); toast(on ? '已收藏' : '已取消收藏'); draw(); };
+    $('#fv', b).onclick = () => { const on = Fav.toggle({ id: d.id, name: d.name, author: d.authors.map(a => a.name).join(' / '), cover: d.cover, seen: mainCount(d) }); toast(on ? '已加入书架' : '已移出书架'); draw(); };
   }
   (async () => {
-    try { d = await loadDetail(id); eps = epsOf(d); draw(); }
+    try { d = await loadDetail(id); eps = epsOf(d); Fav.patch(d.id, { seen: mainCount(d) }); Meta.set(d.id, { n: mainCount(d), t: Date.now() }); draw(); }
     catch (e) {
       $('#body', el).innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" id="rt">重试</button></div>`;
       $('#rt', el).onclick = () => { destroyView('/comic/' + id); render(); };
@@ -846,6 +904,7 @@ function ReaderView(el, id, order0, q) {
   function doSave() {
     if (!album || !chap) return;
     Hist.save({ id: String(album.id), title: album.name, cover: album.cover, ep: chap.order, epTitle: chap.title, page: Math.max(0, Math.min(cur, total() - 1)) });
+    Fav.patch(String(album.id), { seen: mainCount(album) });
   }
   function gotoEp(d) { const e = eps[chap.epIdx + d]; if (e) nav(`#/read/${id}/${e.order}`, true); }
 
@@ -1120,7 +1179,7 @@ function MeView(el) {
       </div>
       <div style="padding:14px"><button class="btn" id="cc" style="width:100%">清除数据缓存</button></div>
       <div class="hint" style="padding:0 14px 20px;text-align:center;font-size:11px">${esc(viewInfo())}</div>
-      <p class="hint" style="padding:0 28px 18px">收藏和阅读历史只保存在本机浏览器里。</p>`;
+      <p class="hint" style="padding:0 28px 18px">书架和阅读历史只保存在本机浏览器里。</p>`;
     $('#s-q', el).value = S.q; $('#s-mode', el).value = S.mode; $('#s-tap', el).value = S.tap; $('#s-anim', el).value = S.anim ? '1' : '0';
     $('#s-q', el).onchange = e => { S.q = e.target.value; store.set('q', S.q); };
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
