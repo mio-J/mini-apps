@@ -127,6 +127,12 @@ a{color:inherit;text-decoration:none}
 .acts .btn{flex:1;padding:12px 8px;font-size:14px}
 .acts .btn.pri{flex:2}
 .acts .btn.on{color:var(--accent)}
+.cmt{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+.cmt .av{flex:none;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#4cc4ff,#7a5cff);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:#fff}
+.cmt .cb{flex:1;min-width:0}.cmt .nm{font-size:13px;font-weight:600}.cmt .nm i{font-style:normal;font-weight:400;color:var(--accent2);font-size:11px;margin-left:6px}
+.cmt .ct{font-size:14px;line-height:1.6;margin:3px 0 4px;white-space:pre-wrap;word-break:break-word}
+.cmt .mt{display:flex;gap:16px;font-size:12px;color:var(--dim);align-items:center}
+.cmt .sub{margin-top:6px;border-left:2px solid rgba(255,255,255,.08);padding-left:4px}.cmt .sub .cmt{padding:8px 0 8px 8px;border:0}.cmt .sub .av{width:26px;height:26px;font-size:12px}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -747,6 +753,38 @@ function DetailView(el, id) {
     return { order: eps[0].order, page: 0, label: '开始阅读' };
   };
   const link = (q, n) => `<a class="chip" href="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}" data-go="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}">${esc(n || q)}</a>`;
+
+  /* ---------- 评论区（只读：发评论需要登录） ---------- */
+  const CM = { list: [], page: 0, total: 0, loading: false, loaded: false, done: false, err: '' };
+  const plain = h => { const d = new DOMParser().parseFromString(String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p)>/gi, '\n'), 'text/html'); return d.body.textContent.replace(/\n{3,}/g, '\n\n').trim(); };
+  const cmHtml = (c, sub) => {
+    const nm = c.nickname || c.username || '匿名', lv = c.expinfo?.level;
+    return `<div class="cmt"><div class="av">${esc([...nm][0] || '?')}</div><div class="cb">
+      <div class="nm">${esc(nm)}${lv != null ? `<i>Lv.${esc(lv)}</i>` : ''}</div>
+      <div class="ct">${esc(plain(c.content))}</div>
+      <div class="mt"><span>${esc(c.addtime || '')}</span>${+c.likes ? `<span>♥ ${esc(c.likes)}</span>` : ''}</div>
+      ${!sub && (c.replys || []).length ? `<div class="sub">${c.replys.map(r => cmHtml(r, true)).join('')}</div>` : ''}
+    </div></div>`;
+  };
+  function drawComments() {
+    const box = $('#cm', el); if (!box) return;
+    const n = $('#cmn', el); if (n) n.textContent = CM.loaded ? `共 ${CM.total || CM.list.length} 条` : '';
+    if (!CM.loaded && !CM.err) { box.innerHTML = '<div class="spin"></div>'; if (!CM.loading) loadComments(); return; }
+    if (CM.err && !CM.list.length) { box.innerHTML = `<div class="empty">${esc(CM.err)}<br><br><button class="btn" id="cmr">重试</button></div>`; $('#cmr', box).onclick = () => { CM.err = ''; drawComments(); }; return; }
+    box.innerHTML = CM.list.map(c => cmHtml(c)).join('') || '<div class="empty">还没有评论</div>';
+    if (!CM.done) { const b = document.createElement('div'); b.style.cssText = 'text-align:center;padding:12px'; b.innerHTML = `<button class="btn" id="cmm">${CM.loading ? '加载中…' : '加载更多评论'}</button>`; box.appendChild(b); $('#cmm', b).onclick = () => { if (!CM.loading) loadComments(); }; }
+  }
+  async function loadComments() {
+    if (CM.loading || !album) return; CM.loading = true;
+    try {
+      const d = await apiC(`/forum?mode=all&page=${CM.page + 1}&aid=${album.id}`, { ttl: 5 * 60e3 });
+      const seen = new Set(CM.list.map(x => x.CID));
+      (d.list || []).forEach(x => { if (!seen.has(x.CID)) CM.list.push(x); });
+      CM.page++; CM.total = +d.total || CM.total; CM.done = !(d.list || []).length || (CM.total && CM.list.length >= CM.total);
+      CM.loaded = true; CM.err = '';
+    } catch (e) { CM.err = e.message || '评论加载失败'; if (CM.list.length) toast(CM.err); }
+    CM.loading = false; drawComments();
+  }
   function draw() {
     const a = album, ri = readInfo(), h = Hist.get(a.id + ''), readSet = new Set(h?.read || []);
     const list = asc ? eps : [...eps].reverse(), fav = Fav.has(String(a.id));
@@ -762,8 +800,10 @@ function DetailView(el, id) {
       ${eps.length > 1 ? `<div class="sec">章节 <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
       <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>` : ''}
       ${(a.related_list || []).length ? `<div class="sec">相关推荐</div><div class="hs">${a.related_list.map(cardHtml).join('')}</div>` : ''}
+      <div class="sec">评论 <small id="cmn"></small></div><div id="cm"></div>
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
+    drawComments();
     $('#rd', b).onclick = () => nav(`#/read/${a.id}/${ri.order}?p=${ri.page || 0}`);
     const so = $('#so', b); if (so) so.onclick = () => { asc = !asc; draw(); };
     const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');

@@ -18,7 +18,8 @@
     --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y}
+  *{touch-action:pan-x pan-y}
   body{display:flex;flex-direction:column;
     background:
       radial-gradient(120% 70% at 50% 45%, rgba(255,61,104,var(--glow,.16)), transparent 60%),
@@ -315,6 +316,8 @@
   $('bVib').classList.add('on'); $('bVib').textContent=FB+' 开';
   document.addEventListener('contextmenu', e=>e.preventDefault());
   document.addEventListener('gesturestart', e=>e.preventDefault());
+  document.addEventListener('gesturechange', e=>e.preventDefault());
+  document.addEventListener('touchmove', e=>{ if(e.touches.length>1) e.preventDefault(); }, {passive:false});
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
