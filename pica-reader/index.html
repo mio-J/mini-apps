@@ -215,7 +215,7 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 18;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 19;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -454,12 +454,14 @@ function saveLast() {
   const h = location.hash;
   if (!h || h.startsWith('#/login')) return;
   const v = document.querySelector('.view.on');
-  store.set('last', { h, y: /^#\/read\//.test(h) || !v ? 0 : Math.round(v.scrollTop), t: Date.now() });
+  const gp = v && v._pos && v._pos();
+  store.set('last', { h, y: gp || /^#\/read\//.test(h) || !v ? 0 : Math.round(v.scrollTop), pg: gp ? gp.pg : 0, off: gp ? gp.off : 0, t: Date.now() });
 }
 let _slT;
 app.addEventListener('scroll', () => { clearTimeout(_slT); _slT = setTimeout(saveLast, 300); }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
 addEventListener('pagehide', saveLast);
+let RESUME = null;   // 重开后列表要从哪一页、页内偏移多少接着看
 function restoreLast() {   // 只在“全新启动、地址里没有页面”时恢复；返回需要还原的滚动位置
   const l = store.get('last', null);
   if (!l || !l.h || Date.now() - l.t > 7 * 864e5) return 0;
@@ -470,6 +472,7 @@ function restoreLast() {   // 只在“全新启动、地址里没有页面”�
   if (m) { const x = Hist.get(m[1]); if (x && String(x.ep) === m[2] && x.page) h += '?p=' + x.page; }
   history.replaceState({ d: 0 }, '', '#/home');   // 垫一层首页，返回键回到首页
   history.pushState({ d: 1 }, '', h);
+  if (l.pg) { RESUME = { key: h.slice(1), pg: l.pg, off: l.off || 0 }; return 0; }
   return l.y || 0;
 }
 function restoreScroll(y) {   // 列表是异步加载的：等内容够高再滚过去，用户一动手就放弃
@@ -522,6 +525,8 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', ren
     });
   };
   scroller.addEventListener('scroll', track, { passive: true });
+  let pendOff = null, res = null;
+  scroller._pos = () => { const m = marks.find(x => +x.dataset.p === cur); return m ? { pg: cur, off: Math.round(scroller.getBoundingClientRect().top - m.getBoundingClientRect().top) } : null; };
   const put = (docs, p, where) => {
     const html = docs.map((c, i) => (rend || cardHtml)(c, (p - 1) * per + i)).join('');
     const n0 = grid.children.length;
@@ -554,7 +559,8 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', ren
       const r = await fetcher(p);
       if (g !== gen) return;
       last = p; pages = r.pages || 1;
-      put(r.docs, p, 'beforeend');
+      put(r.docs, p, 'beforeend'); res = null;
+      if (pendOff != null && marks[0]) { const o = pendOff; pendOff = null; scroller.scrollTop += marks[0].getBoundingClientRect().top - scroller.getBoundingClientRect().top + o; }
       if (!grid.children.length) more.innerHTML = `<div class="empty">${emptyText}</div>`;
       else more.textContent = last >= pages ? '— 到底了 —' : '';
       drawTop(); label();
@@ -565,9 +571,14 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', ren
     } finally { if (g === gen) loading = false; }
   }
   function start(p) {
+    if (res) { p = res.pg; pendOff = res.off; res = null; }   // 重开后的第一次重置：仍然回到上次的页
     gen++; first = p; last = p - 1; pages = Math.max(p, 1); loading = false; marks = []; cur = p;
     grid.innerHTML = ''; top.innerHTML = ''; more.textContent = ''; fab.hidden = true;
     next();
+  }
+  if (pager && RESUME && RESUME.key === parseRoute().key) {   // 从上次看到的那一页接着加载（上面保留“加载上一页”）
+    const r = RESUME; RESUME = null; res = r;
+    first = r.pg; last = r.pg - 1; cur = r.pg; pages = Math.max(r.pg, 1); pendOff = r.off;
   }
   fb.onclick = async () => { const p = await askPage(cur, pages); if (p && p !== cur) { scroller.scrollTop = 0; start(p); } };
   return {
