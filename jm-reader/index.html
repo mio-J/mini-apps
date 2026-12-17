@@ -33,20 +33,21 @@ a{color:inherit;text-decoration:none}
 .sec{margin:18px 0 8px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600}
 .sec small{font-weight:400;color:var(--dim);font-size:12px}
 /* grid + card */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 10px;padding:0 14px}
-@media(min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 12px;padding:0 14px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 .card{display:block;min-width:0}
 .cv{aspect-ratio:3/4;border-radius:10px;background:var(--bg2) linear-gradient(110deg,transparent 30%,rgba(255,255,255,.06) 50%,transparent 70%) 0 0/200% 100%;animation:sh 1.4s linear infinite;overflow:hidden;position:relative}
 .cv img,.cv.ok{animation:none}
 .cv img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}
 .cv img.ok{opacity:1}
+.pop{position:absolute;left:6px;bottom:6px;display:flex;gap:7px;background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-radius:7px;font-size:11px;line-height:1.5;padding:1px 7px;color:#fff;white-space:nowrap;pointer-events:none}.pop:empty{visibility:hidden}
 .cv .bd{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);border-radius:6px;font-size:11px;padding:1px 6px;color:#ffd}
 @keyframes sh{to{background-position:-200% 0}}
-.ct{margin-top:6px;font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ct{margin-top:7px;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cs{margin-top:2px;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hs{display:flex;gap:10px;overflow-x:auto;padding:0 14px 4px;scrollbar-width:none}
 .hs::-webkit-scrollbar{display:none}
-.hs .card{width:104px;flex:none}
+.hs .card{width:136px;flex:none}
 /* chips */
 .chips{display:flex;gap:8px;overflow-x:auto;padding:0 14px;scrollbar-width:none;flex-wrap:nowrap}
 .chips::-webkit-scrollbar{display:none}
@@ -308,7 +309,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 10;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 11;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -540,6 +541,7 @@ function render() {
   views.get(key).el.classList.add('on');
   if (v.onShow) v.onShow();
   curKey = key;
+  saveLast();
   tabbar.classList.toggle('on', isTab);
   if (isTab) for (const a of tabbar.children) a.classList.toggle('on', a.dataset.t === m[1]);
   for (const k of [...views.keys()]) if (k.startsWith('/read/') && k !== key) destroyView(k);
@@ -563,16 +565,54 @@ function gate() {
 }
 
 /* ============ 通用组件 ============ */
+const fmtN = n => { n = +n; if (!isFinite(n)) return ''; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '万' : String(n); };
+const popHtml = (v, l) => [v != null && v !== '' ? '👁 ' + fmtN(v) : '', l != null && l !== '' ? '♥ ' + fmtN(l) : ''].filter(Boolean).map(t => `<span>${t}</span>`).join('');
 const imgTag = (id, cls = '') => `<img class="${cls}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(coverUrl(id))}" data-id="${esc(id)}" onload="this.classList.add('ok')" onerror="coverErr(this)" alt="">`;
 function cardHtml(c) {
   const cat = c.category && c.category.title;
   return `<a class="card" href="#/comic/${esc(c.id)}" data-go="#/comic/${esc(c.id)}">
-    <div class="cv">${imgTag(c.id)}</div>
+    <div class="cv">${imgTag(c.id)}<div class="pop" data-pid="${esc(c.id)}"></div></div>
     <div class="ct">${esc(c.name)}</div><div class="cs">${esc([c.author, cat].filter(Boolean).join(' · '))}</div></a>`;
 }
 const topbar = (title, withBack = true, extra = '') =>
   `<div class="top">${withBack ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 const pageOf = (d, per = 80) => ({ docs: d.content || d.list || [], pages: Math.max(1, Math.ceil((d.total || 0) / per)) });
+
+/* ============ 记住上次打开的页面（后台被杀后重新打开就回到这里） ============ */
+function saveLast() {
+  const h = location.hash;
+  if (!h || h.startsWith('#/login')) return;
+  const v = document.querySelector('.view.on');
+  store.set('last', { h, y: /^#\/read\//.test(h) || !v ? 0 : Math.round(v.scrollTop), t: Date.now() });
+}
+let _slT;
+app.addEventListener('scroll', () => { clearTimeout(_slT); _slT = setTimeout(saveLast, 300); }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+addEventListener('pagehide', saveLast);
+function restoreLast() {   // 只在“全新启动、地址里没有页面”时恢复；返回需要还原的滚动位置
+  const l = store.get('last', null);
+  if (!l || !l.h || Date.now() - l.t > 7 * 864e5) return 0;
+  if (location.hash && location.hash !== '#' && location.hash !== '#/') return 0;
+  let h = l.h;
+  if (h === '#/home') return 0;
+  const m = h.match(/^#\/read\/([^/?]+)\/(\d+)$/);
+  if (m) { const x = Hist.get(m[1]); if (x && String(x.ep) === m[2] && x.page) h += '?p=' + x.page; }
+  history.replaceState({ d: 0 }, '', '#/home');   // 垫一层首页，返回键回到首页
+  history.pushState({ d: 1 }, '', h);
+  return l.y || 0;
+}
+function restoreScroll(y) {   // 列表是异步加载的：等内容够高再滚过去，用户一动手就放弃
+  let n = 0, stop = false;
+  const off = () => { stop = true; };
+  document.addEventListener('touchstart', off, { once: true, passive: true });
+  const tick = () => {
+    if (stop || n++ > 30) return;
+    const v = document.querySelector('.view.on');
+    if (v && v.scrollHeight - v.clientHeight >= y) { v.scrollTop = y; return; }
+    setTimeout(tick, 150);
+  };
+  tick();
+}
 
 const PER_PAGE = 80;
 function askPage(cur, pages) {
@@ -895,6 +935,31 @@ async function loadAlbum(id, opts = {}) {
   albumCache.set(String(id), a);
   return a;
 }
+/* 列表接口不带人气数据：卡片进入视口后再按需查询专辑，慢慢填上（并发 3，结果缓存） */
+const POP = new Map(Object.entries(store.get('pop', {})));
+let _popSave;
+const popSet = (id, v, l) => { POP.delete(id); POP.set(id, [v, l]); clearTimeout(_popSave); _popSave = setTimeout(() => store.set('pop', Object.fromEntries([...POP].slice(-800))), 2000); };
+const popFill = id => { const d = POP.get(id); if (!d) return; const h = popHtml(d[0], d[1]); document.querySelectorAll(`.pop[data-pid="${id}"]`).forEach(e => { if (!e.firstChild) e.innerHTML = h; }); };
+const popVisible = new Set(), popQueue = []; let popBusy = 0;
+function popPump() {
+  while (popBusy < 3 && popQueue.length) {
+    const id = popQueue.shift();
+    if (POP.has(id) || !popVisible.has(id)) continue;
+    popBusy++;
+    loadAlbum(id).then(a => { popSet(id, a.total_views, a.likes); popFill(id); }).catch(() => {}).finally(() => { popBusy--; popPump(); });
+  }
+}
+const popIO = new IntersectionObserver(es => {
+  for (const e of es) {
+    const id = e.target.dataset.pid;
+    if (e.isIntersecting) { popVisible.add(id); if (POP.has(id)) popFill(id); else if (!popQueue.includes(id)) popQueue.push(id); }
+    else popVisible.delete(id);
+  }
+  popPump();
+}, { rootMargin: '200px' });
+const popWatch = root => root.querySelectorAll && root.querySelectorAll('.pop[data-pid]').forEach(e => { popFill(e.dataset.pid); popIO.observe(e); });
+new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) { if (n.nodeType === 1) { if (n.matches('.pop[data-pid]')) { popFill(n.dataset.pid); popIO.observe(n); } popWatch(n); } } }).observe(document.getElementById('app'), { childList: true, subtree: true });
+
 function DetailView(el, id) {
   el.innerHTML = `${topbar('详情')}<div id="body"><div class="spin"></div></div>`;
   let album = null, eps = [], asc = true;
@@ -1410,7 +1475,9 @@ async function checkUpdate(force) {
 }
 checkUpdate(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+const _ry = restoreLast();
 render();
+if (_ry) restoreScroll(_ry);
 
 </script>
 </body>
