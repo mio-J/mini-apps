@@ -133,6 +133,17 @@ a{color:inherit;text-decoration:none}
 .cmt .ct{font-size:14px;line-height:1.6;margin:3px 0 4px;white-space:pre-wrap;word-break:break-word}
 .cmt .mt{display:flex;gap:16px;font-size:12px;color:var(--dim);align-items:center}
 .cmt .sub{margin-top:6px;border-left:2px solid rgba(255,255,255,.08);padding-left:4px}.cmt .sub .cmt{padding:8px 0 8px 8px;border:0}.cmt .sub .av{width:26px;height:26px;font-size:12px}
+.gtop{padding:0 14px}.gtop .btn{width:100%;margin-bottom:10px;font-size:14px;padding:10px}
+.pgfab{position:sticky;bottom:calc(var(--tab) + var(--sb) + 14px);height:0;display:flex;justify-content:flex-end;padding-right:14px;pointer-events:none;z-index:6}
+.view:not(.tabv) .pgfab{bottom:calc(var(--sb) + 14px)}.pgfab[hidden]{display:none}
+.pgb{pointer-events:auto;transform:translateY(-100%);background:rgba(20,14,28,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);color:var(--fg);border-radius:999px;padding:9px 15px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.4);cursor:pointer}
+.dlg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+.dbox{width:100%;max-width:320px;background:var(--bg2);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.dbox h3{margin:0;font-size:17px}.dbox p{margin:0}.dbox .input{text-align:center;font-size:20px}
+.drow{display:flex;gap:8px;justify-content:center}.drow .btn{flex:1}
+.fsel{display:flex;gap:8px;padding:0 14px;margin-bottom:10px}.fsel select{flex:1;border:0;border-radius:12px;background:var(--card);color:var(--fg);padding:9px 10px;font-size:16px;font-family:inherit;appearance:none;-webkit-appearance:none;text-align:center}.fsel select:disabled{opacity:.4}
+.flab{padding:0 14px;margin:0 0 4px;font-size:12px;color:var(--dim)}
+.scs{display:flex;gap:10px;padding:0 14px 4px}.sc{flex:1;display:flex;flex-direction:column;gap:2px;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(76,196,255,.22),rgba(122,92,255,.22));color:inherit;text-decoration:none}.sc b{font-size:16px}.sc span{font-size:12px;color:var(--dim)}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -508,6 +519,8 @@ function render() {
     case 'fav': factory = el => FavView(el); isTab = true; break;
     case 'me': factory = el => MeView(el); isTab = true; break;
     case 'list': factory = el => ListView(el, r.q); break;
+    case 'week': factory = el => WeekView(el); break;
+    case 'serial': factory = el => SerialView(el); break;
     case 'comic': factory = el => DetailView(el, m[2]); key = '/comic/' + m[2]; break;
     case 'read': factory = el => ReaderView(el, m[2], +m[3], r.q); break;
     default: nav('#/home', true); return;
@@ -552,35 +565,97 @@ const topbar = (title, withBack = true, extra = '') =>
   `<div class="top">${withBack ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 const pageOf = (d, per = 80) => ({ docs: d.content || d.list || [], pages: Math.max(1, Math.ceil((d.total || 0) / per)) });
 
-function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', render: rend, cls = 'grid' } = {}) {
-  root.innerHTML = `<div class="${cls}"></div><div class="more"></div>`;
-  const grid = root.firstElementChild, more = $('.more', root);
-  let page = 0, pages = 1, loading = false, gen = 0, count = 0;
+const PER_PAGE = 80;
+function askPage(cur, pages) {
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = `<div class="dbox"><h3>跳转到页</h3><p class="hint">当前第 ${cur} 页，共 ${pages} 页</p>
+      <input class="input" id="pn" type="number" inputmode="numeric" min="1" max="${pages}" value="${cur}">
+      <div class="drow"><button class="chip" data-p="1">第一页</button><button class="chip" data-p="${Math.ceil(pages / 2)}">中间</button><button class="chip" data-p="${pages}">最后一页</button></div>
+      <div class="drow"><button class="btn" id="dn">取消</button><button class="btn pri" id="dy">前往</button></div></div>`;
+    document.body.appendChild(d);
+    const inp = d.querySelector('#pn'); inp.focus(); inp.select();
+    const done = v => { d.remove(); res(v); };
+    const go = () => { const v = parseInt(inp.value, 10); if (!(v >= 1)) { inp.focus(); return; } done(Math.min(pages, v)); };
+    d.querySelector('#dy').onclick = go; d.querySelector('#dn').onclick = () => done(null);
+    d.addEventListener('click', e => { if (e.target === d) done(null); const q = e.target.dataset && e.target.dataset.p; if (q) done(+q); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  });
+}
+
+// 无限滚动网格，带"第 N / M 页"悬浮按钮（点击跳页）和"加载上一页"。fetcher(page) -> {docs, pages}
+function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', render: rend, cls = 'grid', pager = true, per = PER_PAGE } = {}) {
+  root.innerHTML = `<div class="gtop"></div><div class="${cls}"></div><div class="more"></div><div class="pgfab" hidden><button class="pgb"></button></div>`;
+  const [top, grid, more, fab] = root.children, fb = fab.firstElementChild;
+  let first = 1, last = 0, pages = 1, loading = false, gen = 0, marks = [], cur = 1, raf = 0;
   const io = new IntersectionObserver(es => { if (es[0].isIntersecting) next(); }, { root: scroller, rootMargin: '600px' });
   io.observe(more);
+  const label = () => { fb.textContent = `${cur} / ${pages} 页`; fab.hidden = !(pager && pages > 1 && marks.length); };
+  const track = () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      if (!marks.length) return;
+      const y = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.4;
+      let p = marks[0].dataset.p;
+      for (const m of marks) { if (m.getBoundingClientRect().top <= y) p = m.dataset.p; else break; }
+      if (+p !== cur) { cur = +p; label(); }
+    });
+  };
+  scroller.addEventListener('scroll', track, { passive: true });
+  const put = (docs, p, where) => {
+    const html = docs.map((c, i) => (rend || cardHtml)(c, (p - 1) * per + i)).join('');
+    const n0 = grid.children.length;
+    grid.insertAdjacentHTML(where, html);
+    const el = where === 'afterbegin' ? grid.firstElementChild : grid.children[n0];
+    if (el && docs.length) { el.dataset.p = p; where === 'afterbegin' ? marks.unshift(el) : marks.push(el); }
+  };
+  const drawTop = () => {
+    top.innerHTML = first > 1 ? `<button class="btn up">↑ 加载上一页（第 ${first - 1} 页）</button>` : '';
+    const b = top.firstElementChild; if (b) b.onclick = prev;
+  };
+  async function prev() {
+    if (loading || first <= 1) return;
+    loading = true; const g = gen, b = top.firstElementChild; if (b) b.textContent = '加载中…';
+    try {
+      const r = await fetcher(first - 1);
+      if (g !== gen) return;
+      const h0 = scroller.scrollHeight;
+      first--; put(r.docs, first, 'afterbegin');
+      scroller.scrollTop += scroller.scrollHeight - h0;   // 保持当前看到的内容不动
+      drawTop(); track();
+    } catch (e) { if (g === gen) { toast(e.message); drawTop(); } }
+    finally { if (g === gen) loading = false; }
+  }
   async function next() {
-    if (loading || page >= pages) return;
-    loading = true; const g = gen;
+    if (loading || last >= pages) return;
+    loading = true; const g = gen, p = last + 1;
     more.innerHTML = '<div class="spin" style="margin:0 auto"></div>';
     try {
-      const r = await fetcher(page + 1);
+      const r = await fetcher(p);
       if (g !== gen) return;
-      page++; pages = r.pages || 1;
-      grid.insertAdjacentHTML('beforeend', r.docs.map((c, i) => (rend || cardHtml)(c, count + i)).join(''));
-      count += r.docs.length;
-      more.textContent = page >= pages ? (count ? '— 到底了 —' : '') : '';
-      if (!count) more.innerHTML = `<div class="empty">${emptyText}</div>`;
+      last = p; pages = r.pages || 1;
+      put(r.docs, p, 'beforeend');
+      if (!grid.children.length) more.innerHTML = `<div class="empty">${emptyText}</div>`;
+      else more.textContent = last >= pages ? '— 到底了 —' : '';
+      drawTop(); label();
     } catch (e) {
       if (g !== gen) return;
       more.innerHTML = `${esc(e.message)}<br><button class="btn" style="margin-top:10px">重试</button>`;
       $('button', more).onclick = () => next();
     } finally { if (g === gen) loading = false; }
   }
+  function start(p) {
+    gen++; first = p; last = p - 1; pages = Math.max(p, 1); loading = false; marks = []; cur = p;
+    grid.innerHTML = ''; top.innerHTML = ''; more.textContent = ''; fab.hidden = true;
+    next();
+  }
+  fb.onclick = async () => { const p = await askPage(cur, pages); if (p && p !== cur) { scroller.scrollTop = 0; start(p); } };
   return {
-    reset() { gen++; page = 0; pages = 1; loading = false; count = 0; grid.innerHTML = ''; more.textContent = ''; next(); },
-    destroy() { io.disconnect(); },
+    reset() { start(1); },
+    destroy() { io.disconnect(); scroller.removeEventListener('scroll', track); cancelAnimationFrame(raf); },
   };
 }
+
 
 /* ============ 分类、搜索参数 ============ */
 let catsCache;
@@ -588,14 +663,37 @@ async function getCats() {
   if (!catsCache) { const d = await apiC('/categories', { ttl: 864e5 }); catsCache = (d.categories || []).filter(c => c.slug); }
   return catsCache;
 }
-const SORTS = [['mr', '最新'], ['mv', '最多观看'], ['tf', '最多爱心'], ['mv_w', '周热门'], ['mv_m', '月热门']];
-const SEARCH_SORTS = [['mr', '最新'], ['mv', '最多观看'], ['tf', '最多爱心'], ['mp', '最多图片']];
+const SORTS = [['mr', '最新'], ['mv', '最多观看'], ['tf', '最多爱心'], ['mp', '最多图片'], ['mv_t', '日热门'], ['mv_w', '周热门'], ['mv_m', '月热门']];
+const SEARCH_SORTS = [['mr', '最新'], ['mv', '最多观看'], ['tf', '最多爱心'], ['mp', '最多图片'], ['old', '最旧']];
+const SCOPES = [['0', '全部'], ['1', '作品名'], ['2', '作者'], ['3', '标签']];
+const kwQ = (url, kw, p, f) => `${url}?main_tag=${f.mt}&search_query=${encodeURIComponent(kw)}&page=${p}&o=${f.sort}` + (f.y ? `&y=${f.y}` + (f.m ? `&m=${f.m}` : '') : '&t=a');
+// 搜索筛选条：返回 HTML，并在 root 上接好事件；变化时调用 onChange
+function filterBar(root, f, onChange) {
+  const yr = new Date().getFullYear(), ys = []; for (let y = yr; y >= 2016; y--) ys.push(y);
+  root.innerHTML = `<div class="flab">排序</div><div class="chips" data-f="sort" style="margin-bottom:8px">${SEARCH_SORTS.map(([k, n]) => `<button class="chip${k === f.sort ? ' on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="flab">搜索范围</div><div class="chips" data-f="mt" style="margin-bottom:8px">${SCOPES.map(([k, n]) => `<button class="chip${k === f.mt ? ' on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="flab">发布时间</div><div class="fsel"><select data-f="y"><option value="">全部年份</option>${ys.map(y => `<option value="${y}"${String(y) === f.y ? ' selected' : ''}>${y} 年</option>`).join('')}</select>
+      <select data-f="m"${f.y ? '' : ' disabled'}><option value="">全年</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}"${String(i + 1) === f.m ? ' selected' : ''}>${i + 1} 月</option>`).join('')}</select></div>`;
+  root.onclick = e => {
+    const b = e.target.closest('[data-f] [data-v]'); if (!b) return;
+    const k = b.parentElement.dataset.f; f[k] = b.dataset.v;
+    for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
+    onChange();
+  };
+  root.onchange = e => {
+    const k = e.target.dataset && e.target.dataset.f; if (k !== 'y' && k !== 'm') return;
+    f[k] = e.target.value;
+    if (k === 'y') { if (!f.y) f.m = ''; const ms = root.querySelector('[data-f="m"]'); ms.disabled = !f.y; if (!f.y) ms.value = ''; }
+    onChange();
+  };
+}
 const jmId = t => { const m = String(t).trim().match(/^(?:jm(\d{1,8})|(\d{5,8}))$/i); return m ? (m[1] || m[2]) : null; };
 
 /* ============ 首页 ============ */
 function HomeView(el) {
   el.classList.add('tabv');
   el.innerHTML = `${topbar('发现', false)}
+    <div class="scs"><a class="sc" href="#/week" data-go="#/week"><b>每周必看</b><span>官方每期精选</span></a><a class="sc" href="#/serial" data-go="#/serial"><b>连载更新</b><span>按星期查看</span></a></div>
     <div class="sec">分类</div><div class="chips wrap" id="cats"><span class="hint" style="padding:0 14px">加载中…</span></div>
     <div class="sec">热门标签</div><div class="chips" id="tags"></div>
     <div class="sec">随机推荐 <button class="chip" id="rnd">换一批</button></div><div class="hs" id="rndg"></div>
@@ -604,7 +702,7 @@ function HomeView(el) {
     $('#cats', el).innerHTML = cs.map(c => `<a class="chip" href="#/list?c=${encodeURIComponent(c.slug)}&n=${encodeURIComponent(c.name)}" data-go="#/list?c=${encodeURIComponent(c.slug)}&n=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('');
   }).catch(e => { $('#cats', el).innerHTML = `<span class="hint" style="padding:0 14px">${esc(e.message)}</span>`; });
   apiC('/hot_tags', { ttl: 864e5 }).then(t => {
-    $('#tags', el).innerHTML = t.map(x => `<a class="chip" href="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}" data-go="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}">${esc(x)}</a>`).join('');
+    $('#tags', el).innerHTML = t.map(x => `<a class="chip" href="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=3" data-go="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=3">${esc(x)}</a>`).join('');
   }).catch(() => {});
   async function loadRnd() {
     const g = $('#rndg', el); g.innerHTML = '<div class="spin"></div>';
@@ -615,7 +713,7 @@ function HomeView(el) {
   const g = InfiniteGrid($('#latest', el), el, async p => {
     const d = await apiC(`/latest?page=${p - 1}`, { ttl: 5 * 60e3 });
     return { docs: d, pages: d.length ? p + 1 : p };
-  }, { emptyText: '暂无内容' });
+  }, { emptyText: '暂无内容', pager: false });
   g.reset();
   return { destroy: () => g.destroy() };
 }
@@ -653,22 +751,67 @@ function RankView(el) {
   return { destroy: () => grid && grid.destroy() };
 }
 
+
+/* ============ 每周必看 ============ */
+function WeekView(el) {
+  el.innerHTML = `${topbar('每周必看')}<div id="wb"><div class="spin"></div></div>`;
+  let type = 'manga', issue = '', g = null;
+  apiC('/week', { ttl: 3600e3 }).then(d => {
+    const issues = d.categories || [], types = (d.type || []).filter(t => t.id !== 'hanman' && t.title);
+    issue = issues[0] ? issues[0].id : '';
+    $('#wb', el).innerHTML = `<div class="chips" id="wt" style="margin-bottom:8px">${types.map(t => `<button class="chip${t.id === type ? ' on' : ''}" data-t="${esc(t.id)}">${esc(t.title)}</button>`).join('')}</div>
+      <div class="fsel"><select id="wi">${issues.map(i => `<option value="${esc(i.id)}">${esc(i.time)}</option>`).join('')}</select></div><div id="gl"></div>`;
+    g = InfiniteGrid($('#gl', el), el, async p => {
+      const r = await apiC(`/week/filter?id=${encodeURIComponent(issue)}&type=${type}&page=${p}`, { ttl: 30 * 60e3 });
+      const docs = r.list || [];
+      return { docs, pages: docs.length ? p + 1 : p };
+    }, { emptyText: '这一期没有内容', pager: false });
+    g.reset();
+    $('#wt', el).onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; type = b.dataset.t; for (const x of $('#wt', el).children) x.classList.toggle('on', x === b); el.scrollTop = 0; g.reset(); };
+    $('#wi', el).onchange = e => { issue = e.target.value; el.scrollTop = 0; g.reset(); };
+  }).catch(e => { $('#wb', el).innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  return { destroy: () => g && g.destroy() };
+}
+
+/* ============ 连载 ============ */
+const SER_TYPES = [['all', '全部'], ['manga', '日漫'], ['hanman', '韩漫']];
+const SER_DAYS = [['0', '已完结'], ['1', '周一'], ['2', '周二'], ['3', '周三'], ['4', '周四'], ['5', '周五'], ['6', '周六'], ['7', '周日']];
+function SerialView(el) {
+  let type = 'all', date = String(new Date().getDay() || 7);
+  el.innerHTML = `${topbar('连载更新')}
+    <div class="chips" id="st" style="margin-bottom:8px">${SER_TYPES.map(([k, n]) => `<button class="chip${k === type ? ' on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="chips" id="sd" style="margin-bottom:12px">${SER_DAYS.map(([k, n]) => `<button class="chip${k === date ? ' on' : ''}" data-v="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
+  const g = InfiniteGrid($('#gl', el), el, async p => {
+    const d = await apiC(`/serialization?type=${type}&date=${date}&page=${p}`, { ttl: 10 * 60e3 });
+    return { docs: d.list || [], pages: Math.max(1, Math.ceil((+d.total || 0) / 40)) };
+  }, { emptyText: '这一天没有连载', per: 40 });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('#st [data-v], #sd [data-v]'); if (!b) return;
+    if (b.parentElement.id === 'st') type = b.dataset.v; else date = b.dataset.v;
+    for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
+    g.reset(); el.scrollTop = 0;
+  });
+  g.reset();
+  return { destroy: () => g.destroy() };
+}
+
 /* ============ 分类 / 标签列表 ============ */
 function ListView(el, q) {
   const slug = q.get('c'), kw = q.get('q'), name = q.get('n') || kw || '';
   let sort = 'mr', sub = '';
-  el.innerHTML = `${topbar(name)}${slug ? '<div class="chips" id="subs" style="margin-bottom:8px"></div>' : ''}
-    <div class="chips" id="sorts" style="margin-bottom:12px">${(slug ? SORTS : SEARCH_SORTS).map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
+  const f = { sort: 'mr', mt: q.get('mt') || '0', y: '', m: '' };
+  el.innerHTML = `${topbar(name)}${slug ? '<div class="chips" id="subs" style="margin-bottom:8px"></div>' : '<div id="fb"></div>'}
+    ${slug ? `<div class="chips" id="sorts" style="margin-bottom:12px">${SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div>` : ''}<div id="gl"></div>`;
   if (slug) getCats().then(cs => {
     const cat = cs.find(x => x.slug === slug), subs = (cat && cat.sub_categories) || [];
     if (subs.length) $('#subs', el).innerHTML = `<button class="chip on" data-sub="">全部</button>` + subs.map(s => `<button class="chip" data-sub="${esc(s.slug)}">${esc(s.name)}</button>`).join('');
   }).catch(() => {});
   const fetcher = async p => {
     if (slug) return pageOf(await apiC(`/categories/filter?page=${p}&order=&c=${encodeURIComponent(sub ? slug + '_' + sub : slug)}&o=${sort}`, { ttl: 10 * 60e3 }));
-    const d = await apiC(`/search?main_tag=0&search_query=${encodeURIComponent(kw)}&page=${p}&o=${sort}&t=a`, { ttl: 10 * 60e3 });
-    return pageOf(d);
+    return pageOf(await apiC(kwQ('/search', kw, p, f), { ttl: 10 * 60e3 }));
   };
   const g = InfiniteGrid($('#gl', el), el, fetcher, { emptyText: '没有找到相关漫画' });
+  if (!slug) filterBar($('#fb', el), f, () => { g.reset(); el.scrollTop = 0; });
   el.addEventListener('click', e => {
     const s = e.target.closest('#sorts [data-s]'), u = e.target.closest('#subs [data-sub]');
     if (s) { sort = s.dataset.s; for (const x of $('#sorts', el).children) x.classList.toggle('on', x === s); g.reset(); el.scrollTop = 0; }
@@ -686,14 +829,15 @@ function SearchView(el) {
     <form class="sbar" id="sf"><input class="input" id="q" type="search" placeholder="书名 / 作者 / 标签 / 车号" enterkeyhint="search"><button class="btn pri" type="submit">搜索</button></form>
     <div id="pre"><div class="sec">最近搜索 <small id="clr" style="cursor:pointer">清除</small></div><div class="chips wrap" id="sh"></div>
     <div class="sec">热门标签</div><div class="chips wrap" id="hot"></div></div>
-    <div id="res" style="display:none"><div class="chips" id="sorts" style="margin:12px 0"></div><div id="gl"></div></div>`;
+    <div id="res" style="display:none"><div id="fb" style="margin-top:12px"></div><div id="gl"></div></div>`;
   const q = $('#q', el);
   const drawHist = () => { $('#sh', el).innerHTML = hist().map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join('') || '<span class="hint" style="padding:0 14px">暂无</span>'; };
   drawHist();
   apiC('/hot_tags', { ttl: 864e5 }).then(t => { $('#hot', el).innerHTML = t.map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join(''); }).catch(() => {});
-  let sort = 'mr', kw = '', grid = null;
-  $('#sorts', el).innerHTML = SEARCH_SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('');
-  function run(k) {
+  let kw = '', grid = null;
+  const f = { sort: 'mr', mt: '0', y: '', m: '' };
+  filterBar($('#fb', el), f, () => { if (kw) run(kw, true); });
+  function run(k, keepFilter) {
     kw = k.trim(); if (!kw) return;
     q.value = kw; q.blur();
     const id = jmId(kw); if (id) { nav('#/comic/' + id); return; }   // 直接输入车号
@@ -701,7 +845,7 @@ function SearchView(el) {
     $('#pre', el).style.display = 'none'; $('#res', el).style.display = '';
     if (grid) grid.destroy();
     grid = InfiniteGrid($('#gl', el), el, async p => {
-      const d = await apiC(`/search?main_tag=0&search_query=${encodeURIComponent(kw)}&page=${p}&o=${sort}&t=a`, { ttl: 10 * 60e3 });
+      const d = await apiC(kwQ('/search', kw, p, f), { ttl: 10 * 60e3 });
       if (d.redirect_aid) { nav('#/comic/' + d.redirect_aid); return { docs: [], pages: 1 }; }
       return pageOf(d);
     }, { emptyText: '没有找到相关漫画' });
@@ -711,8 +855,6 @@ function SearchView(el) {
   q.oninput = () => { if (!q.value) { $('#pre', el).style.display = ''; $('#res', el).style.display = 'none'; } };
   el.addEventListener('click', e => {
     const c = e.target.closest('[data-k]'); if (c) run(c.dataset.k);
-    const s = e.target.closest('#sorts [data-s]');
-    if (s) { sort = s.dataset.s; for (const x of $('#sorts', el).children) x.classList.toggle('on', x === s); run(kw); }
     if (e.target.id === 'clr') { store.set('shist', []); drawHist(); }
   });
   return { destroy: () => grid && grid.destroy() };
@@ -752,7 +894,7 @@ function DetailView(el, id) {
     if (h && eps.find(e => e.order === h.ep)) return { order: h.ep, page: h.page, label: `继续阅读 · ${h.epTitle || ''}` + (h.page ? ` P${h.page + 1}` : '') };
     return { order: eps[0].order, page: 0, label: '开始阅读' };
   };
-  const link = (q, n) => `<a class="chip" href="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}" data-go="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}">${esc(n || q)}</a>`;
+  const link = (q, n) => `<a class="chip" href="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}&mt=3" data-go="#/list?q=${encodeURIComponent(q)}&n=${encodeURIComponent(n || q)}&mt=3">${esc(n || q)}</a>`;
 
   /* ---------- 评论区（只读：发评论需要登录） ---------- */
   const CM = { list: [], page: 0, total: 0, loading: false, loaded: false, done: false, err: '' };
@@ -791,7 +933,7 @@ function DetailView(el, id) {
     $('#body', el).innerHTML = `
       <div class="dhead"><div class="cv">${imgTag(a.id, 'ok')}</div>
         <div class="dinfo"><h2>${esc(a.name)}</h2>
-          ${(a.author || []).length ? `<p>作者：${(a.author || []).map(x => `<a href="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}" data-go="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}">${esc(x)}</a>`).join(' ')}</p>` : ''}
+          ${(a.author || []).length ? `<p>作者：${(a.author || []).map(x => `<a href="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=2" data-go="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=2">${esc(x)}</a>`).join(' ')}</p>` : ''}
           <p>JM${esc(a.id)}</p>
           <p>👁 ${esc(a.total_views ?? 0)} · ❤ ${esc(a.likes ?? 0)} · 💬 ${esc(a.comment_total ?? 0)}</p></div></div>
       <div class="acts"><button class="btn pri" id="rd">${esc(ri.label)}</button><button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '★ 已收藏' : '☆ 收藏'}</button></div>

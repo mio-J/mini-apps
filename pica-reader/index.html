@@ -137,6 +137,14 @@ a{color:inherit;text-decoration:none}
 .cmt .sub{margin-top:8px;border-left:2px solid rgba(255,255,255,.08);padding-left:4px}.cmt .sub .cmt{padding:8px 0 8px 8px;border:0}.cmt .sub .av{width:28px;height:28px}
 .cmbox{display:flex;gap:8px;padding:0 14px 8px;align-items:flex-end}.cmbox textarea{flex:1;min-height:40px;max-height:120px;border:0;border-radius:12px;background:var(--card);color:var(--fg);padding:10px 12px;font-size:16px;font-family:inherit;resize:none}
 .cmtarget{padding:0 14px 6px;font-size:12px;color:var(--accent2)}.cmtarget button{background:none;border:0;color:var(--dim);margin-left:8px}
+.gtop{padding:0 14px}.gtop .btn{width:100%;margin-bottom:10px;font-size:14px;padding:10px}
+.pgfab{position:sticky;bottom:calc(var(--tab) + var(--sb) + 14px);height:0;display:flex;justify-content:flex-end;padding-right:14px;pointer-events:none;z-index:6}
+.view:not(.tabv) .pgfab{bottom:calc(var(--sb) + 14px)}.pgfab[hidden]{display:none}
+.pgb{pointer-events:auto;transform:translateY(-100%);background:rgba(20,14,28,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);color:var(--fg);border-radius:999px;padding:9px 15px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.4);cursor:pointer}
+.dlg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+.dbox{width:100%;max-width:320px;background:var(--bg2);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.dbox h3{margin:0;font-size:17px}.dbox p{margin:0}.dbox .input{text-align:center;font-size:20px}
+.drow{display:flex;gap:8px;justify-content:center}.drow .btn{flex:1}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -427,36 +435,97 @@ const topbar = (title, withBack = true, extra = '') =>
   `<div class="top">${withBack ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
 
-// 无限滚动网格。fetcher(page) -> {docs, pages}
-function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', render, cls = 'grid' } = {}) {
-  root.innerHTML = `<div class="${cls}"></div><div class="more"></div>`;
-  const grid = root.firstElementChild, more = $('.more', root);
-  let page = 0, pages = 1, loading = false, gen = 0, count = 0;
+const PER_PAGE = 20;
+function askPage(cur, pages) {
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dlg';
+    d.innerHTML = `<div class="dbox"><h3>跳转到页</h3><p class="hint">当前第 ${cur} 页，共 ${pages} 页</p>
+      <input class="input" id="pn" type="number" inputmode="numeric" min="1" max="${pages}" value="${cur}">
+      <div class="drow"><button class="chip" data-p="1">第一页</button><button class="chip" data-p="${Math.ceil(pages / 2)}">中间</button><button class="chip" data-p="${pages}">最后一页</button></div>
+      <div class="drow"><button class="btn" id="dn">取消</button><button class="btn pri" id="dy">前往</button></div></div>`;
+    document.body.appendChild(d);
+    const inp = d.querySelector('#pn'); inp.focus(); inp.select();
+    const done = v => { d.remove(); res(v); };
+    const go = () => { const v = parseInt(inp.value, 10); if (!(v >= 1)) { inp.focus(); return; } done(Math.min(pages, v)); };
+    d.querySelector('#dy').onclick = go; d.querySelector('#dn').onclick = () => done(null);
+    d.addEventListener('click', e => { if (e.target === d) done(null); const q = e.target.dataset && e.target.dataset.p; if (q) done(+q); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  });
+}
+
+// 无限滚动网格，带"第 N / M 页"悬浮按钮（点击跳页）和"加载上一页"。fetcher(page) -> {docs, pages}
+function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', render: rend, cls = 'grid', pager = true, per = PER_PAGE } = {}) {
+  root.innerHTML = `<div class="gtop"></div><div class="${cls}"></div><div class="more"></div><div class="pgfab" hidden><button class="pgb"></button></div>`;
+  const [top, grid, more, fab] = root.children, fb = fab.firstElementChild;
+  let first = 1, last = 0, pages = 1, loading = false, gen = 0, marks = [], cur = 1, raf = 0;
   const io = new IntersectionObserver(es => { if (es[0].isIntersecting) next(); }, { root: scroller, rootMargin: '600px' });
   io.observe(more);
+  const label = () => { fb.textContent = `${cur} / ${pages} 页`; fab.hidden = !(pager && pages > 1 && marks.length); };
+  const track = () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      if (!marks.length) return;
+      const y = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.4;
+      let p = marks[0].dataset.p;
+      for (const m of marks) { if (m.getBoundingClientRect().top <= y) p = m.dataset.p; else break; }
+      if (+p !== cur) { cur = +p; label(); }
+    });
+  };
+  scroller.addEventListener('scroll', track, { passive: true });
+  const put = (docs, p, where) => {
+    const html = docs.map((c, i) => (rend || cardHtml)(c, (p - 1) * per + i)).join('');
+    const n0 = grid.children.length;
+    grid.insertAdjacentHTML(where, html);
+    const el = where === 'afterbegin' ? grid.firstElementChild : grid.children[n0];
+    if (el && docs.length) { el.dataset.p = p; where === 'afterbegin' ? marks.unshift(el) : marks.push(el); }
+  };
+  const drawTop = () => {
+    top.innerHTML = first > 1 ? `<button class="btn up">↑ 加载上一页（第 ${first - 1} 页）</button>` : '';
+    const b = top.firstElementChild; if (b) b.onclick = prev;
+  };
+  async function prev() {
+    if (loading || first <= 1) return;
+    loading = true; const g = gen, b = top.firstElementChild; if (b) b.textContent = '加载中…';
+    try {
+      const r = await fetcher(first - 1);
+      if (g !== gen) return;
+      const h0 = scroller.scrollHeight;
+      first--; put(r.docs, first, 'afterbegin');
+      scroller.scrollTop += scroller.scrollHeight - h0;   // 保持当前看到的内容不动
+      drawTop(); track();
+    } catch (e) { if (g === gen) { toast(e.message); drawTop(); } }
+    finally { if (g === gen) loading = false; }
+  }
   async function next() {
-    if (loading || page >= pages) return;
-    loading = true; const g = gen;
+    if (loading || last >= pages) return;
+    loading = true; const g = gen, p = last + 1;
     more.innerHTML = '<div class="spin" style="margin:0 auto"></div>';
     try {
-      const r = await fetcher(page + 1);
+      const r = await fetcher(p);
       if (g !== gen) return;
-      page = r.page || page + 1; pages = r.pages || 1;
-      grid.insertAdjacentHTML('beforeend', r.docs.map((c, i) => (render || cardHtml)(c, count + i)).join(''));
-      count += r.docs.length;
-      more.textContent = page >= pages ? (count ? '— 到底了 —' : '') : '';
-      if (!count) more.innerHTML = `<div class="empty">${emptyText}</div>`;
+      last = p; pages = r.pages || 1;
+      put(r.docs, p, 'beforeend');
+      if (!grid.children.length) more.innerHTML = `<div class="empty">${emptyText}</div>`;
+      else more.textContent = last >= pages ? '— 到底了 —' : '';
+      drawTop(); label();
     } catch (e) {
       if (g !== gen) return;
       more.innerHTML = `${esc(e.message)}<br><button class="btn" style="margin-top:10px">重试</button>`;
       $('button', more).onclick = () => next();
     } finally { if (g === gen) loading = false; }
   }
+  function start(p) {
+    gen++; first = p; last = p - 1; pages = Math.max(p, 1); loading = false; marks = []; cur = p;
+    grid.innerHTML = ''; top.innerHTML = ''; more.textContent = ''; fab.hidden = true;
+    next();
+  }
+  fb.onclick = async () => { const p = await askPage(cur, pages); if (p && p !== cur) { scroller.scrollTop = 0; start(p); } };
   return {
-    reset() { gen++; page = 0; pages = 1; loading = false; count = 0; grid.innerHTML = ''; more.textContent = ''; next(); },
-    destroy() { io.disconnect(); },
+    reset() { start(1); },
+    destroy() { io.disconnect(); scroller.removeEventListener('scroll', track); cancelAnimationFrame(raf); },
   };
 }
+
 
 /* ============ 登录 ============ */
 function LoginView(el) {
