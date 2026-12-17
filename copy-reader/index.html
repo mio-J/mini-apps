@@ -217,7 +217,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = 1;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 2;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -229,7 +229,7 @@ const store = {
 };
 const S = {
   proxy: store.get('proxy', '') || (() => { try { return JSON.parse(localStorage.getItem('pica.proxy') || 'null') || ''; } catch { return ''; } })(),   // 与 PicaCG 共用同一个 Worker
-  q: store.get('q', 'c1500x'),            // 图片清晰度
+  q: String(store.get('q', '1500')).replace(/\D/g, '') || '1500',            // 图片清晰度
   mode: store.get('mode', 'scroll'),   // scroll | ltr | rtl
   tap: store.get('tap', 'next'),
   anim: store.get('anim', true),
@@ -247,13 +247,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DEFAULT_PROXY = 'https://pica-proxy.2691501851.workers.dev';
 class ApiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const proxyBase = () => (S.proxy || DEFAULT_PROXY).replace(/\/+$/, '');
-// kind: a = JSON 接口，w = 网站页面。返回文本
+// kind: a = JSON 接口。返回文本
 async function cfetch(kind, path, { headers, timeout = 25000 } = {}) {
   let res;
   try { res = await fetch(`${proxyBase()}/_copy/${kind}${path}`, { headers, signal: AbortSignal.timeout(timeout) }); }
   catch { throw new ApiError('连不上代理，请到「我的」检查代理地址和网络', 'net'); }
-  if (!res.headers.get('x-copy-proxy')) throw new ApiError('代理还没升级：请把最新的 worker.js 重新部署到 Cloudflare（详见「我的」）', 'proxy');
-  if (res.status === 404 && kind === 'w') throw new ApiError('没有找到这部漫画', 'api');
+  if (res.headers.get('x-copy-proxy') !== '2') throw new ApiError('代理还没升级：请把最新的 worker.js 重新部署到 Cloudflare（详见「我的」）', 'proxy');
   return res.text();
 }
 async function japi(path) {
@@ -262,13 +261,6 @@ async function japi(path) {
   if (j.code !== 200) throw new ApiError(j.message || '请求失败', 'api');
   return j.results;
 }
-async function aesDec(s, key) {   // 前 16 字符是 IV，后面是十六进制密文；AES-128-CBC
-  const iv = new TextEncoder().encode(s.slice(0, 16));
-  const data = Uint8Array.from(s.slice(16).match(/../g).map(h => parseInt(h, 16)));
-  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), 'AES-CBC', false, ['decrypt']);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, k, data));
-}
-
 /* ---- 本地数据缓存（IndexedDB） ---- */
 const DB = (() => {
   let p;
@@ -311,40 +303,33 @@ const authorsOf = a => (a || []).map(x => x.name).join(' / ');
 const norm = x => ({ id: x.path_word, name: x.name, cover: x.cover, author: authorsOf(x.author), popular: x.popular, upd: x.datetime_updated });
 const LIM = 30;
 const listPage = (d, per = LIM) => ({ docs: (d.list || []).map(it => it.comic ? { ...norm(it.comic), popular: it.popular ?? it.comic.popular } : norm(it)), pages: Math.max(1, Math.ceil((d.total || 0) / per)) });
-const listUrl = (p, f) => `/api/v3/comics?limit=${LIM}&offset=${(p - 1) * LIM}&ordering=${f.sort || '-datetime_updated'}&theme=${encodeURIComponent(f.theme || '')}&top=${encodeURIComponent(f.top || '')}&platform=3`;
+const listUrl = (p, f) => `/api/v3/comics?limit=${LIM}&offset=${(p - 1) * LIM}&ordering=${f.sort || '-datetime_updated'}&theme=${encodeURIComponent(f.theme || '')}&region=${encodeURIComponent(f.top || '')}${f.author ? '&author=' + encodeURIComponent(f.author) : ''}&platform=3`;
 const searchUrl = (kw, p, qt) => `/api/v3/search/comic?limit=${LIM}&offset=${(p - 1) * LIM}&q=${encodeURIComponent(kw)}&q_type=${qt || ''}&platform=3`;
 const rankUrl = (p, dt) => `/api/v3/ranks?limit=${LIM}&offset=${(p - 1) * LIM}&_update=true&type=1&date_type=${dt}&platform=3`;
-const QUALITY = [['c800x', '低（省流量）'], ['c1200x', '中'], ['c1500x', '高']];
-const withQ = u => String(u).replace(/\/c\d+x\//, `/${S.q}/`);
+const QUALITY = [['800', '低（省流量）'], ['1200', '中'], ['1500', '高']];
+const withQ = u => String(u).replace(/\.[hc]\d+x\.(webp|jpg)$/, `.h${S.q}x.$1`);
 
-/* ---- 详情页：网页 HTML（元信息 + 解密密钥） + 加密的章节列表 ---- */
+/* ---- 详情页：comic2 接口 + 分页的章节列表 ---- */
 async function loadDetail(p, opts = {}) {
-  return apiC('detail:' + p, async () => {
-    const html = await cfetch('w', `/comic/${encodeURIComponent(p)}`);
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const R = doc.querySelector('.comicParticulars-title-right');
-    if (!R) throw new ApiError('没有找到这部漫画', 'api');
-    const ccz = (html.match(/var ccz = '([^']+)'/) || [])[1] || '', dnt = (html.match(/id="dnt"[^>]*?value="([^"]*)"/) || [])[1] || '';
-    const d = { id: p, ccz, groups: [], authors: [], themes: [], name: (R.querySelector('h6')?.getAttribute('title') || R.querySelector('h6')?.textContent || '').trim(),
-      cover: doc.querySelector('.comicParticulars-left-img img')?.getAttribute('data-src') || '', intro: (doc.querySelector('p.intro')?.textContent || '').trim(),
-      alias: '', heat: '', updated: '', status: '' };
-    for (const li of R.querySelectorAll('ul > li')) {
-      const lab = (li.querySelector('span')?.textContent || '').replace(/[：:\s]/g, ''), val = li.querySelector('.comicParticulars-right-txt');
-      const txt = (val?.textContent || '').replace(/\s+/g, ' ').trim();
-      if (lab === '別名') d.alias = txt;
-      else if (lab === '作者') d.authors = [...li.querySelectorAll('a')].map(a => ({ name: a.textContent.trim() })).filter(a => a.name);
-      else if (lab === '熱度') d.heat = txt;
-      else if (lab === '最後更新') d.updated = txt;
-      else if (lab === '狀態') d.status = txt;
-      else if (lab === '題材') d.themes = [...li.querySelectorAll('a')].map(a => ({ name: a.textContent.replace(/^#/, '').trim(), pw: (a.getAttribute('href') || '').split('theme=')[1] || '' })).filter(t => t.pw);
-    }
+  return apiC('detail2:' + p, async () => {
+    const r = await japi(`/api/v3/comic2/${encodeURIComponent(p)}?platform=3`);
+    const c = r && r.comic;
+    if (!c) throw new ApiError('没有找到这部漫画', 'api');
+    const d = { id: p, name: c.name, alias: c.alias || '', cover: c.cover, intro: (c.brief || '').trim(),
+      authors: (c.author || []).map(a => ({ name: a.name, pw: a.path_word })), themes: (c.theme || []).map(t => ({ name: t.name, pw: t.path_word })),
+      heat: fmtN(c.popular || r.popular), updated: c.datetime_updated || '', status: [c.region?.display, c.status?.display].filter(Boolean).join(' · '), groups: [] };
     try {
-      const t = await cfetch('w', `/comicdetail/${encodeURIComponent(p)}/chapters`, { headers: { dnts: dnt, 'X-Requested-With': 'XMLHttpRequest' } });
-      const j = JSON.parse(t);
-      if (j.code !== 200) throw new Error(j.message);
-      const g = JSON.parse(await aesDec(j.results, ccz)).groups || {};
-      d.groups = Object.entries(g).map(([k, v]) => ({ key: k, name: v.name, chapters: (v.chapters || []).map(c => ({ id: c.id, name: c.name, dt: c.datetime_created || '' })) }))
-        .sort((a, b) => (b.key === 'default') - (a.key === 'default'));
+      const keys = Object.keys(r.groups || { default: { name: '默認' } });
+      for (const k of keys) {
+        const page = o => japi(`/api/v3/comic/${encodeURIComponent(p)}/group/${encodeURIComponent(k)}/chapters?limit=100&offset=${o}&platform=3`);
+        const first = await page(0), list = first.list || [];
+        const offs = []; for (let o = 100; o < (first.total || 0); o += 100) offs.push(o);
+        const rest = await Promise.all(offs.map(page));
+        for (const x of rest) list.push(...(x.list || []));
+        list.sort((a, b) => a.index - b.index);
+        d.groups.push({ key: k, name: (r.groups && r.groups[k] && r.groups[k].name) || k, chapters: list.map(c => ({ id: c.uuid, name: c.name, dt: c.datetime_created || '' })) });
+      }
+      d.groups.sort((a, b) => (b.key === 'default') - (a.key === 'default'));
     } catch (e) { d.chapErr = e.message; }
     return d;
   }, { ttl: 5 * 60e3, keep: d => d.groups.some(g => g.chapters.length), ...opts });
@@ -352,20 +337,16 @@ async function loadDetail(p, opts = {}) {
 function epsOf(d) {
   const out = []; let n = 0;
   for (const g of d.groups) {
-    const cs = g.chapters.slice();
-    if (cs.length > 1 && cs[0].dt && cs[cs.length - 1].dt && cs[0].dt > cs[cs.length - 1].dt) cs.reverse();   // 统一成从前到后
-    for (const c of cs) out.push({ order: ++n, title: (d.groups.length > 1 && g.key !== 'default' ? g.name + ' · ' : '') + c.name, uuid: c.id });
+    for (const c of g.chapters) out.push({ order: ++n, title: (d.groups.length > 1 && g.key !== 'default' ? g.name + ' · ' : '') + c.name, uuid: c.id });
   }
   return out;
 }
-// 章节图片：章节页里的 contentKey 是加密的图片列表
+// 章节图片：一次请求拿到整章的图片地址
 async function loadChapterImgs(d, ep) {
-  const html = await cfetch('w', `/comic/${encodeURIComponent(d.id)}/chapter/${ep.uuid}`);
-  const ck = (html.match(/var contentKey = '([^']*)'/) || [])[1];
-  if (!ck) throw new ApiError('服务器没有返回这一章的图片（可能是网络或地区限制，换个网络试试）', 'api');
-  const key = (html.match(/var cct = '([^']+)'/) || [])[1] || d.ccz;
-  const arr = JSON.parse(await aesDec(ck, key));
-  return arr.map(x => typeof x === 'string' ? x : x.url).filter(Boolean);
+  const r = await japi(`/api/v3/comic/${encodeURIComponent(d.id)}/chapter/${ep.uuid}?platform=3`);
+  const arr = ((r && r.chapter && r.chapter.contents) || []).map(x => typeof x === 'string' ? x : x.url).filter(Boolean);
+  if (!arr.length) throw new ApiError('这一章没有图片', 'api');
+  return arr;
 }
 // 加载一页：失败自动重试一次
 function loadPic(chap, i, done, fail) {
@@ -637,11 +618,11 @@ function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容', ren
 /* ============ 题材、排序 ============ */
 const enc = encodeURIComponent;
 const SORTS = [['-datetime_updated', '最近更新'], ['-popular', '最热门']];
-const TOPS = [['', '全部'], ['korea', '韩漫'], ['west', '美漫'], ['finish', '已完结']];
+const TOPS = [['', '全部'], ['0', '日漫'], ['1', '韩漫'], ['2', '美漫']];
 const QTS = [['', '全部'], ['name', '作品名'], ['author', '作者']];
 let themesCache;
 async function getThemes() {
-  if (!themesCache) { const d = await capi('/api/v3/h5/filter/comic/tags?platform=3', { ttl: 864e5 }); themesCache = d.theme || []; }
+  if (!themesCache) { const d = await capi('/api/v3/h5/filterIndex/comic/tags?type=1&platform=3', { ttl: 864e5 }); themesCache = d.theme || []; }
   return themesCache;
 }
 const chipRow = (id, arr, cur, attr) => `<div class="chips" id="${id}" style="margin-bottom:8px">${arr.map(([k, n]) => `<button class="chip${k === cur ? ' on' : ''}" data-${attr}="${esc(k)}">${esc(n)}</button>`).join('')}</div>`;
@@ -652,7 +633,7 @@ const lnk = h => `href="${h}" data-go="${h}"`;
 function HomeView(el) {
   el.classList.add('tabv');
   el.innerHTML = `${topbar('发现', false)}
-    <div class="scs"><a class="sc" ${lnk('#/list?top=korea&n=' + enc('韩漫'))}><b>韩漫</b><span>长条彩漫</span></a><a class="sc" ${lnk('#/list?top=finish&n=' + enc('已完结'))}><b>已完结</b><span>一口气看完</span></a></div>
+    <div class="scs"><a class="sc" ${lnk('#/list?region=1&n=' + enc('韩漫'))}><b>韩漫</b><span>长条彩漫</span></a><a class="sc" ${lnk('#/list?region=0&n=' + enc('日漫'))}><b>日漫</b><span>经典连载</span></a></div>
     <div class="sec">题材</div><div class="chips wrap" id="th"><span class="hint" style="padding:0 14px">加载中…</span></div>
     <div class="sec">人气推荐</div><div class="hs" id="pop"><div class="spin"></div></div>
     <div class="sec">最近更新</div><div id="latest"></div>`;
@@ -696,7 +677,7 @@ function RankView(el) {
 /* ============ 分类 / 作者 / 关键词列表 ============ */
 function ListView(el, q) {
   const kw = q.get('q'), name = q.get('n') || kw || '';
-  const f = { sort: '-datetime_updated', theme: q.get('theme') || '', top: q.get('top') || '', qt: q.get('qt') || '' };
+  const f = { sort: '-datetime_updated', theme: q.get('theme') || '', top: q.get('region') || '', qt: q.get('qt') || '', author: q.get('author') || '' };
   el.innerHTML = `${topbar(name)}${kw ? chipRow('qts', QTS, f.qt, 'qt')
     : chipRow('sorts', SORTS, f.sort, 's') + chipRow('tops', TOPS, f.top, 't')}<div id="gl"></div>`;
   const fetcher = async p => listPage(await capi(kw ? searchUrl(kw, p, f.qt) : listUrl(p, f), { ttl: 10 * 60e3 }));
@@ -777,20 +758,20 @@ function DetailView(el, id) {
       <div class="dhead"><div class="cv">${d.cover ? imgTag(d.cover, 'ok') : ''}</div>
         <div class="dinfo"><h2>${esc(d.name)}</h2>
           ${d.alias ? `<p>${esc(d.alias)}</p>` : ''}
-          ${d.authors.length ? `<p>作者：${d.authors.map(a => `<a ${lnk('#/list?q=' + enc(a.name) + '&qt=author&n=' + enc(a.name))}>${esc(a.name)}</a>`).join(' ')}</p>` : ''}
+          ${d.authors.length ? `<p>作者：${d.authors.map(a => `<a ${lnk(a.pw ? '#/list?author=' + enc(a.pw) + '&n=' + enc(a.name) : '#/list?q=' + enc(a.name) + '&qt=author&n=' + enc(a.name))}>${esc(a.name)}</a>`).join(' ')}</p>` : ''}
           <p>🔥 ${esc(d.heat || '-')}${d.status ? ' · ' + esc(d.status) : ''}</p>${d.updated ? `<p>更新：${esc(d.updated)}</p>` : ''}</div></div>
       <div class="acts">${ri ? `<button class="btn pri" id="rd">${esc(ri.label)}</button>` : '<button class="btn pri" disabled>暂无章节</button>'}<button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '★ 已收藏' : '☆ 收藏'}</button></div>
       <div class="chips wrap" style="margin-bottom:12px">${d.themes.map(t => `<a class="chip" ${lnk('#/list?theme=' + enc(t.pw) + '&n=' + enc(t.name))}>${esc(t.name)}</a>`).join('')}</div>
       ${d.intro ? `<div class="desc clip" id="ds">${esc(d.intro)}</div>` : ''}
       ${eps.length ? `<div class="sec">章节（${eps.length}） <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
       <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>`
-      : `<div class="empty">没有取到章节列表<br><span class="hint">${esc(d.chapErr || '服务器没有返回章节，可能是网络或地区限制，换个网络试试')}</span><br><br><button class="btn" id="rt">重试</button></div>`}
+      : `<div class="empty">没有取到章节列表<br><span class="hint">${esc(d.chapErr || '服务器没有返回章节，请稍后重试')}</span><br><br><button class="btn" id="rt">重试</button></div>`}
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
     if ($('#rd', b)) $('#rd', b).onclick = () => nav(`#/read/${d.id}/${ri.order}?p=${ri.page || 0}`);
     const so = $('#so', b); if (so) so.onclick = () => { asc = !asc; draw(); };
     const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');
-    const rt = $('#rt', b); if (rt) rt.onclick = async () => { await DB.del('v1:detail:' + id); destroyView('/comic/' + id); render(); };
+    const rt = $('#rt', b); if (rt) rt.onclick = async () => { await DB.del('v1:detail2:' + id); destroyView('/comic/' + id); render(); };
     b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${d.id}/${x.dataset.o}`));
     $('#fv', b).onclick = () => { const on = Fav.toggle({ id: d.id, name: d.name, author: d.authors.map(a => a.name).join(' / '), cover: d.cover }); toast(on ? '已收藏' : '已取消收藏'); draw(); };
   }
