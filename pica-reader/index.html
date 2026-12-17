@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="PicaCG">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -207,30 +207,8 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 14;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
-// iOS 独立网页应用的已知 bug：弹出过键盘后（有时是刚启动时），窗口高度被永久缩小，底部出现黑带，强制退出前一直如此。
-// 办法：发现窗口比屏幕矮时，让所有根元素"隐藏再显示"一次，迫使系统重新计算视口；用一层遮罩盖住这一瞬间的闪烁。
-let maxVH = innerHeight, healTries = 0, healing = false;
-addEventListener('resize', () => { maxVH = Math.max(maxVH, innerHeight); });
-const stuckVH = () => navigator.standalone && Math.max(maxVH, innerWidth < innerHeight ? screen.height : 0) - innerHeight > 4;
-function healViewport() {
-  if (healing || healTries >= 3 || !stuckVH()) return;
-  healTries++; healing = true;
-  const veil = document.createElement('div');
-  veil.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0b0710;opacity:0;transition:opacity .15s;pointer-events:none';
-  document.body.appendChild(veil); void veil.offsetHeight; veil.style.opacity = 1;
-  setTimeout(() => {
-    const kids = [...document.body.children].filter(x => x !== veil), saved = kids.map(x => x.style.display);
-    kids.forEach(x => { x.style.display = 'none'; }); void document.body.offsetHeight;
-    kids.forEach((x, i) => { x.style.display = saved[i]; });
-    setTimeout(() => { veil.style.opacity = 0; setTimeout(() => { veil.remove(); healing = false; }, 200); }, 120);
-  }, 170);
-}
-document.addEventListener('focusout', e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) setTimeout(healViewport, 140); });
-addEventListener('pageshow', () => setTimeout(healViewport, 300));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(healViewport, 300); });
-setTimeout(healViewport, 800);
-const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · 视口修复 ${healTries} 次 · v${APP_VER}`;
+const APP_VER = 15;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
