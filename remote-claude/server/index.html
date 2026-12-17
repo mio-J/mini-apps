@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-title" content="远程Claude"><meta name="theme-color" content="#0b0b10">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
+<title>远程 Claude</title>
+<style>
+:root{--bg:#0b0b10;--card:#16161e;--card2:#1d1d27;--line:#262633;--tx:#ededf3;--dim:#8a8a9d;--ac:#d97757;--ac2:#f0a37f;--ok:#4cc38a;--busy:#f0b429;--err:#e5534b;--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);--ease:cubic-bezier(.2,.8,.2,1);--cf:15.5px;--bh:51px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+#ms,#ms *,.ud pre{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.bul,.el,button{-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,"PingFang SC",sans-serif;overscroll-behavior:none;overflow:hidden}
+body{position:fixed;inset:0;width:100%}
+button{font:inherit;color:inherit;cursor:pointer;transition:transform .12s var(--ease),background .2s,opacity .2s}
+button:active{transform:scale(.94)}
+#app{position:fixed;left:0;top:0;width:100%;height:var(--vh,100dvh);transform:translateY(var(--vt,0px));overflow:hidden}
+.page{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg);padding-top:var(--bh)}
+.page.in-r{animation:inR .34s var(--ease)}.page.in-l{animation:inL .3s var(--ease)}
+.page.out-r{animation:outR .3s var(--ease) both}.page.out-l{animation:outL .3s var(--ease) both}
+@keyframes inR{from{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-28%);opacity:.5}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes outL{to{transform:translateX(-28%);opacity:.4}}
+.bar{position:fixed;left:0;right:0;top:0;height:var(--bh);box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:6px 10px;flex:none;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+.bar h1{font-size:16.5px;margin:0;flex:1;min-width:0;white-space:nowrap;font-weight:650;display:flex;align-items:center;gap:10px;padding-left:4px}
+.bar h1 span{overflow:hidden;text-overflow:ellipsis;min-width:0}.bar h1 .dot{overflow:visible}
+.bar .ib{background:none;border:0;color:var(--ac);font-size:16px;padding:6px 8px;border-radius:10px;flex:none}
+.bar .ib.ic{width:38px;height:38px;padding:6px;display:flex;align-items:center;justify-content:center;margin-right:-6px}
+.bar .ib.fill{background:var(--ac);color:#fff;font-weight:600;padding:7px 14px;border-radius:18px}
+.list{flex:1;overflow:auto;padding:14px 14px calc(var(--sb) + 20px);-webkit-overflow-scrolling:touch}
+.s{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px;opacity:0;animation:up .45s var(--ease) forwards;transition:transform .15s var(--ease),background .2s}
+.s:active{transform:scale(.975);background:var(--card2)}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.s b{display:flex;align-items:center;gap:9px;font-size:16px;margin-bottom:5px}
+.s b span.n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s small{display:block;color:var(--dim);font-size:12.5px;word-break:break-all;line-height:1.5}
+.tag{flex:none;font-size:11.5px;padding:2px 9px;border-radius:10px;background:rgba(76,195,138,.14);color:var(--ok);font-weight:600}
+.tag.busy{background:rgba(240,180,41,.15);color:var(--busy)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
+.dot.busy{background:var(--busy);animation:pulse 1.3s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(240,180,41,.55)}100%{box-shadow:0 0 0 9px rgba(240,180,41,0)}}
+.empty{color:var(--dim);text-align:center;padding:60px 24px;animation:up .4s var(--ease) both}
+.empty i{display:block;font-style:normal;font-size:40px;margin-bottom:10px}
+.sk{height:84px;border-radius:18px;margin-bottom:12px;background:linear-gradient(100deg,var(--card) 30%,var(--card2) 50%,var(--card) 70%);background-size:300% 100%;animation:sh 1.2s infinite}
+@keyframes sh{from{background-position:100% 0}to{background-position:0 0}}
+
+/* ---- 聊天 ---- */
+.chat{flex:1;overflow:auto;padding:14px 12px 8px;min-height:0;-webkit-overflow-scrolling:touch;font-size:var(--cf);overscroll-behavior-x:contain}
+.zw{position:relative}.inner{transform-origin:0 0}
+.wide .zw{overflow:hidden}.wide .inner{position:absolute;left:0;top:0;width:var(--cw)}
+.sbar{position:absolute;right:2px;top:0;bottom:0;width:0;z-index:5;pointer-events:none}
+.sbar i{position:absolute;right:0;width:5px;border-radius:3px;background:rgba(237,237,243,.42);opacity:0;transition:opacity .35s,width .15s;pointer-events:auto;touch-action:none}
+.sbar i::before{content:"";position:absolute;right:-6px;left:-26px;top:-8px;bottom:-8px}
+.sbar.on i{opacity:1}.sbar.drag i{width:9px;background:rgba(240,163,127,.85);opacity:1}
+.row.flash .msg{animation:flash 1.1s ease-out}@keyframes flash{0%{box-shadow:0 0 0 3px var(--ac)}100%{box-shadow:0 0 0 0 transparent}}
+.bar h1 .tt{cursor:pointer}
+.top{text-align:center;color:var(--dim);font-size:.8em;padding:4px 0 12px}
+.mono .msg{font-family:ui-monospace,Menlo,"PingFang SC",monospace;font-size:.92em}
+.row{display:flex;gap:9px;margin:0 0 12px;align-items:flex-start}
+.row.new{animation:pop .3s var(--ease) both}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}}
+.bul{flex:none;width:1em;text-align:center;color:#fff;line-height:1.55}
+.row.u{background:#22222c;border-radius:8px;padding:8px 11px;margin:0 -2px 14px}
+.row.u .msg{white-space:pre-wrap;word-break:break-word;flex:1;min-width:0;line-height:1.5}
+.row.u .bul{color:var(--dim);font-weight:700}
+.row.a .msg{flex:1;min-width:0;word-break:break-word;line-height:1.6}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p{margin:.55em 0}.md h1,.md h2,.md h3,.md h4{margin:.9em 0 .4em;line-height:1.3}.md h1{font-size:1.25em}.md h2{font-size:1.15em}.md h3,.md h4{font-size:1.05em}
+.md ul,.md ol{margin:.5em 0;padding-left:1.3em}.md li{margin:.2em 0}
+.md code{font:.86em ui-monospace,Menlo,monospace;background:#262633;padding:.1em .4em;border-radius:6px;color:#ffc9b0}
+.md pre{margin:.6em 0;background:#0f0f15;border:1px solid var(--line);border-radius:12px;padding:10px 12px;overflow:auto;-webkit-overflow-scrolling:touch}
+.md pre code{background:none;padding:0;color:#d8d8e4;font-size:.8em;line-height:1.45;white-space:pre}
+.md blockquote{margin:.6em 0;padding:.1em .9em;border-left:3px solid var(--ac);color:var(--dim)}
+.md a{color:var(--ac2)}.md hr{border:0;border-top:1px solid var(--line);margin:.9em 0}
+.md table{border-collapse:collapse;margin:.6em 0;font-size:.9em;display:block;overflow:auto}.md th,.md td{border:1px solid var(--line);padding:5px 9px;white-space:nowrap}.md th{background:var(--card2)}
+.row.t{margin-bottom:10px;font:.88em/1.5 ui-monospace,Menlo,"PingFang SC",monospace}
+.row.t .bul{color:var(--ok)}.row.t.run .bul{color:var(--busy);animation:blink 1s infinite}.row.t.err .bul{color:var(--err)}
+@keyframes blink{50%{opacity:.25}}
+.tcx{flex:1;min-width:0}
+.th{cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th b{color:#fff}.th .ta{color:var(--dim)}
+.row.t.open .th{white-space:pre-wrap;word-break:break-all;overflow:visible}
+.row.t .rs{cursor:pointer}
+.rs{display:flex;gap:7px;margin-top:3px;color:var(--dim)}.rs .el{flex:none}
+.rs pre{margin:0;font:inherit;white-space:pre-wrap;word-break:break-all;min-width:0;flex:1}
+.rs.more{cursor:pointer}.rs .mo{color:#6f6f84;font-size:.92em}
+@keyframes fade{from{opacity:0}}
+.note{text-align:center;color:var(--dim);font-size:.8em;margin:4px 0 12px}
+.typing{display:none;align-items:center;gap:9px;color:var(--dim);font-size:.85em;padding:2px 4px 10px}
+.typing.on{display:flex;animation:fade .3s both}
+.typing i{width:7px;height:7px;border-radius:50%;background:var(--ac);animation:bounce 1.1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes bounce{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-5px);opacity:1}}
+.fab{position:absolute;right:14px;bottom:12px;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card2);box-shadow:0 6px 18px #0008;font-size:18px;opacity:0;pointer-events:none;transform:translateY(8px);transition:.25s var(--ease)}
+.fab.show{opacity:1;pointer-events:auto;transform:none}
+.dock{flex:none;background:#12121a;border-top:1px solid var(--line)}
+.keys{display:none;gap:8px;padding:10px 24px 0;overflow-x:auto;scrollbar-width:none}.keys.on{display:flex;animation:fade .2s both}.keys::-webkit-scrollbar{display:none}
+.keys button{flex:none;min-width:54px;height:44px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.keys button small{font-size:10.5px;color:var(--dim)}.keys button:active{background:var(--ac);border-color:var(--ac);color:#fff}.keys button:active small{color:#fff}
+.in{display:flex;gap:10px;padding:10px 24px calc(20px + var(--sb));align-items:flex-end}
+.in textarea{flex:1;resize:none;max-height:150px;min-height:44px;background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:22px;padding:11px 16px;font:14.5px/1.45 -apple-system,"PingFang SC",sans-serif;outline:0;transition:border-color .2s,box-shadow .2s}
+.in textarea::placeholder{color:#7d7d92}.in textarea.sg::placeholder{color:#b9a79e}
+.in textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(217,119,87,.18)}
+.in .go,.in .kb{width:44px;height:44px;border-radius:50%;border:0;flex:none;font-size:20px}
+.in .go{background:var(--ac);color:#fff}.in .go.hint{box-shadow:0 0 0 3px rgba(217,119,87,.35)}
+.in .kb{background:var(--card);border:1px solid var(--line);color:var(--dim);font-size:16px}.in .kb.on{color:var(--ac);border-color:var(--ac)}
+
+.dock{background:var(--bg)}
+.in{gap:8px;padding:8px 14px calc(14px + var(--sb));align-items:flex-end}
+.kbd .in{padding-bottom:8px}
+.in .box{flex:1;min-width:0;display:flex;align-items:flex-end;background:#1a1a24;border:1px solid #2c2c3a;border-radius:12px;padding:4px;transition:border-color .2s,box-shadow .2s}
+.in .box:focus-within{border-color:rgba(217,119,87,.7);box-shadow:0 0 0 4px rgba(217,119,87,.14)}
+.in .box textarea{flex:1;min-width:0;min-height:40px;max-height:150px;background:transparent;border:0;border-radius:0;padding:9px 6px 9px 12px;box-shadow:none!important;font:14.5px/1.45 -apple-system,"PingFang SC",sans-serif;color:var(--tx);outline:0;resize:none}
+.in .go,.in .kb{width:40px;height:40px;flex:none;border-radius:9px;display:flex;align-items:center;justify-content:center;padding:0;font-size:0}
+.in .kb{align-self:flex-end;margin-bottom:2px;background:transparent;border:0;color:#8d8da3}.in .kb.on{color:var(--ac);background:rgba(217,119,87,.14)}
+.in .go{background:#3a3a4a;color:#8d8da3;transition:background .2s,color .2s,transform .15s}
+.in .go.ready,.in .go.hint{background:var(--ac);color:#fff}.in .go:active{transform:scale(.9)}
+.in .go.sent{animation:sent .5s var(--ease)}@keyframes sent{50%{transform:scale(1.2) rotate(-12deg)}}
+.pc{display:none;margin:10px 20px 0;padding:12px;background:var(--card);border:1px solid var(--ac);border-radius:16px;max-height:44vh;overflow:auto}
+.pc.on{display:block;animation:up .3s var(--ease) both}
+.pc .cx{font:.78em/1.45 ui-monospace,Menlo,"PingFang SC",monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all;margin-bottom:8px;max-height:130px;overflow:auto}
+.pc .q{font-weight:650;margin-bottom:9px}
+.pc .o{display:flex;gap:9px;width:100%;text-align:left;padding:10px 12px;margin-bottom:7px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font-size:14.5px;line-height:1.35}
+.pc .o i{flex:none;font-style:normal;color:var(--ac2);font-weight:700}.pc .o.sel{border-color:var(--ac)}
+.pc .o.esc{justify-content:center;color:var(--dim);margin-bottom:0}
+.seg{display:flex;gap:6px;margin:0 0 16px}.seg button{flex:1;padding:10px 4px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font-size:14px}
+.seg button.on{border-color:var(--ac);background:rgba(217,119,87,.14);color:var(--ac2)}
+.sheet label{display:flex;justify-content:space-between;color:var(--dim);font-size:13px;margin:4px 2px 8px}
+.sheet input[type=range]{width:100%;margin:0 0 16px;padding:0;border:0;accent-color:var(--ac)}
+.ub{margin:2px 0 14px}.ub .l{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}.ub .l b{font-weight:650}
+.ub .t{height:12px;border-radius:6px;background:var(--card2);overflow:hidden}.ub .f{height:100%;border-radius:6px;background:var(--ok);transition:width .5s var(--ease)}
+.ub .f.w{background:var(--busy)}.ub .f.d{background:var(--err)}.ub .r{font-size:12px;color:var(--dim);margin-top:5px}
+.ud{max-height:34vh;overflow:auto;background:#0f0f15;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.ud pre{margin:0;font:11.5px/1.5 ui-monospace,Menlo,"PingFang SC",monospace;white-space:pre-wrap;word-break:break-word;color:#c8c8d6}
+.pv{background:var(--card2);border-radius:12px;padding:10px 12px;margin-bottom:16px;line-height:1.55}
+/* 画面快照页 */
+.pane{flex:1;overflow:auto;padding:10px 12px;min-height:0;-webkit-overflow-scrolling:touch}
+pre.scr{margin:0;font:var(--fs,9.5px)/1.32 ui-monospace,Menlo,"PingFang SC",monospace;white-space:pre;color:#d8d8e4}
+/* 面板 */
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity .3s;z-index:20}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:82%;display:flex;flex-direction:column;background:var(--card);border-radius:24px 24px 0 0;border-top:1px solid var(--line);z-index:21;transform:translateY(100%);transition:transform .38s var(--ease);padding:8px 16px calc(var(--sb) + 18px)}
+.mask.on{opacity:1}.sheet.on{transform:none}
+.grip{width:38px;height:5px;border-radius:3px;background:#3a3a4a;margin:4px auto 12px}
+.sheet h2{margin:0 0 4px;font-size:19px}.sheet p{margin:0 0 12px;color:var(--dim);font-size:13px}
+.dirs{overflow:auto;margin:0 -4px 10px;padding:0 4px}
+.d{display:flex;gap:10px;align-items:center;padding:11px 13px;border-radius:14px;border:1px solid var(--line);background:var(--card2);margin-bottom:8px;font-size:13.5px;word-break:break-all;transition:.15s}
+.d.on{border-color:var(--ac);background:rgba(217,119,87,.12)}.d i{font-style:normal;font-size:18px}
+.sheet input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--tx);font:15px -apple-system,"PingFang SC",sans-serif;outline:0;margin-bottom:12px}
+.sheet input:focus{border-color:var(--ac)}
+.cta{width:100%;height:50px;border:0;border-radius:16px;background:linear-gradient(135deg,var(--ac),#e58d5f);color:#fff;font-size:17px;font-weight:650;box-shadow:0 8px 22px rgba(217,119,87,.35);position:relative;overflow:hidden}
+.cta[disabled]{opacity:.7}.cta.load::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#fff4 50%,transparent 70%);background-size:300% 100%;animation:sh 1s infinite reverse}
+#toast{position:absolute;left:50%;top:calc(var(--st) + 64px);transform:translate(-50%,-14px);background:#25252fee;border:1px solid var(--line);padding:9px 18px;border-radius:22px;opacity:0;z-index:50;pointer-events:none;transition:.3s var(--ease);font-size:14px;max-width:86%;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style></head><body>
+<div id="app"></div><div id="toast"></div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],app=$('#app');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const vib=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch{}};
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2000)}
+async function api(p,body){
+  const r=await fetch(p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('请求失败 '+r.status));return j;
+}
+const ago=t=>{if(!t)return'';const s=(Date.now()-t)/1000|0;return s<60?s+' 秒前':s<3600?(s/60|0)+' 分钟前':s<86400?(s/3600|0)+' 小时前':(s/86400|0)+' 天前'};
+const base=p=>String(p||'').replace(/[\\/]+$/,'').split(/[\\/]/).pop()||p;
+function setVH(){const v=window.visualViewport;if(!v)return;app.style.setProperty('--vh',v.height+'px');app.style.setProperty('--vt',v.offsetTop+'px');app.classList.toggle('kbd',innerHeight-v.height>120);if(window.scrollY)scrollTo(0,0)}
+if(window.visualViewport){visualViewport.addEventListener('resize',setVH);visualViewport.addEventListener('scroll',setVH)}
+['focusin','focusout','orientationchange','resize'].forEach(e=>addEventListener(e,()=>{setVH();setTimeout(setVH,120);setTimeout(setVH,400)}));setVH();
+
+/* ---- Markdown（自己写的小渲染器，先转义再排版） ---- */
+function inline(t){
+  const codes=[];t=t.replace(/`([^`\n]+)`/g,(_,c)=>{codes.push(c);return '\u0001'+(codes.length-1)+'\u0001'});
+  t=esc(t).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>')
+   .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')
+   .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  return t.replace(/\u0001(\d+)\u0001/g,(_,i)=>'<code>'+esc(codes[i])+'</code>');
+}
+function md(src){
+  const out=[],L=src.replace(/\r/g,'').split('\n');let i=0;
+  while(i<L.length){
+    let l=L[i];
+    let m=l.match(/^\s*```(\S*)/);
+    if(m){const buf=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))buf.push(L[i++]);i++;out.push('<pre><code>'+esc(buf.join('\n'))+'</code></pre>');continue}
+    if(!l.trim()){i++;continue}
+    if(m=l.match(/^(#{1,4})\s+(.*)/)){out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`);i++;continue}
+    if(/^\s*([-*_])\1{2,}\s*$/.test(l)){out.push('<hr>');i++;continue}
+    if(/^\s*\|.*\|\s*$/.test(l)&&/^\s*\|[\s:|-]+\|\s*$/.test(L[i+1]||'')){
+      const cells=s=>s.trim().replace(/^\||\|$/g,'').split('|').map(x=>inline(x.trim()));
+      const head=cells(l);i+=2;const rows=[];while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i]))rows.push(cells(L[i++]));
+      out.push('<table><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>');continue}
+    if(/^\s*>/.test(l)){const b=[];while(i<L.length&&/^\s*>/.test(L[i]))b.push(L[i++].replace(/^\s*>\s?/,''));out.push('<blockquote>'+md(b.join('\n'))+'</blockquote>');continue}
+    if(/^\s*([-*+]|\d+\.)\s+/.test(l)){const ord=/^\s*\d+\./.test(l),b=[];
+      while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i]))b.push('<li>'+inline(L[i++].replace(/^\s*([-*+]|\d+\.)\s+/,''))+'</li>');
+      out.push((ord?'<ol>':'<ul>')+b.join('')+(ord?'</ol>':'</ul>'));continue}
+    const b=[];while(i<L.length&&L[i].trim()&&!/^\s*(```|#{1,4}\s|>|([-*+]|\d+\.)\s)/.test(L[i]))b.push(L[i++]);
+    if(!b.length){b.push(L[i++])}
+    out.push('<p>'+b.map(inline).join('<br>')+'</p>');
+  }
+  return out.join('');
+}
+
+/* ---- 页面切换 ---- */
+let timer=null,cur=null,page=null,es=null;
+const stop=()=>{clearInterval(timer);timer=null;if(es){es.close();es=null}};
+function go(html,dir){
+  const el=document.createElement('div');el.className='page'+(dir==='fwd'?' in-r':dir==='back'?' in-l':'');
+  el.innerHTML=html;app.appendChild(el);
+  const old=page;page=el;
+  if(old){
+    if(dir==='none')old.remove();
+    else{old.classList.remove('in-r','in-l');old.classList.add(dir==='fwd'?'out-l':'out-r');old.style.zIndex=dir==='fwd'?0:3;
+      if(dir==='back')el.style.zIndex=1;setTimeout(()=>old.remove(),320)}
+  }
+  return el;
+}
+
+/* ---- 首页：窗口列表 ---- */
+let listSig='';
+function showList(dir='back'){
+  stop();onSet=null;cur=null;listSig='';
+  const el=go(`<div class="bar"><h1><span>远程 Claude</span></h1><button class="ib" id="rf">刷新</button><button class="ib fill" id="nw">＋ 新对话</button></div>
+  <div class="list" id="l"><div class="sk"></div><div class="sk" style="animation-delay:.15s"></div></div>`,dir);
+  $('#nw',el).onclick=openNew;
+  $('#rf',el).onclick=()=>{listSig='';load(true)};
+  const meta=s=>`${ago(s.updatedAt)} · 进程 ${s.pid}`;
+  async function load(force){
+    const box=$('#l',el);if(!box.isConnected)return;
+    try{
+      const ss=await api('/api/sessions');
+      const sig=JSON.stringify(ss.map(s=>[s.pid,s.name,s.status]));
+      if(sig===listSig&&!force){$$('.s small:last-child',box).forEach((e,i)=>ss[i]&&(e.textContent=meta(ss[i])));return}
+      listSig=sig;
+      box.innerHTML=ss.length?ss.map((s,i)=>`<div class="s" data-p="${s.pid}" style="animation-delay:${i*60}ms"><b><span class="dot ${s.status==='busy'?'busy':''}"></span><span class="n">${esc(s.name||base(s.cwd))}</span><span class="tag ${s.status==='busy'?'busy':''}">${s.status==='busy'?'工作中':'空闲'}</span></b><small>${esc(s.cwd)}</small><small>${meta(s)}</small></div>`).join('')
+        :'<div class="empty"><i>🖥️</i>电脑上没有打开的 Claude 窗口<br>点右上角「＋ 新对话」开一个</div>';
+    }catch(e){box.innerHTML=`<div class="empty"><i>📡</i>连不上电脑<br><small>${esc(e.message)}</small></div>`;listSig=''}
+  }
+  $('#l',el).onclick=e=>{const c=e.target.closest('.s');if(c){vib(8);showChat(+c.dataset.p,c.querySelector('.n').textContent)}};
+  load();timer=setInterval(load,3000);
+}
+
+/* ---- 新建对话（底部面板） ---- */
+async function openNew(){
+  const mask=document.createElement('div'),sh=document.createElement('div');mask.className='mask';sh.className='sheet';
+  sh.innerHTML=`<div class="grip"></div><h2>新建对话</h2><p>会在电脑上打开一个新的 Claude 窗口。选一个工作目录：</p><div class="dirs" id="dirs"><div class="sk" style="height:46px"></div></div>
+  <input id="cw" placeholder="或输入完整路径，例如 C:\\Users\\26915\\work" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="cta" id="go">打开新窗口</button>`;
+  app.append(mask,sh);requestAnimationFrame(()=>{mask.classList.add('on');sh.classList.add('on')});
+  const close=()=>{mask.classList.remove('on');sh.classList.remove('on');setTimeout(()=>{mask.remove();sh.remove()},400)};
+  mask.onclick=close;let sel='';
+  try{const ds=await api('/api/dirs');
+    $('#dirs',sh).innerHTML=ds.map(d=>`<div class="d" data-d="${esc(d)}"><i>📁</i><span>${esc(d)}</span></div>`).join('')||'<p>还没有历史目录，请手动输入路径</p>';
+    if(ds[0]){sel=ds[0];$('.d',sh).classList.add('on')}
+  }catch(e){$('#dirs',sh).innerHTML=`<p>${esc(e.message)}</p>`}
+  $('#dirs',sh).onclick=e=>{const d=e.target.closest('.d');if(!d)return;vib(6);$$('.d',sh).forEach(x=>x.classList.toggle('on',x===d));sel=d.dataset.d;$('#cw',sh).value=''};
+  $('#cw',sh).oninput=e=>{if(e.target.value)$$('.d',sh).forEach(x=>x.classList.remove('on'))};
+  const btn=$('#go',sh);
+  btn.onclick=async()=>{
+    const cwd=$('#cw',sh).value.trim()||sel;if(!cwd){toast('请选择或输入目录');return}
+    btn.disabled=true;btn.classList.add('load');btn.textContent='正在打开窗口…';
+    try{const s=await api('/api/new',{cwd});vib(15);close();toast('已打开新窗口');showChat(s.pid,s.name||base(s.cwd))}
+    catch(e){toast(e.message);btn.disabled=false;btn.classList.remove('load');btn.textContent='打开新窗口'}
+  };
+}
+
+/* ---- 设置 ---- */
+const WIDE=1100;
+const S=Object.assign({fs:15.5,w:'fit',mono:false,lines:1,z:.55,enter:'nl'},JSON.parse(localStorage.rcset||'{}'));
+if(!S.v){S.v=2;S.lines=1}
+if(!['fit','wide'].includes(S.w))S.w='wide';
+let onSet=null;
+function applySet(){localStorage.rcset=JSON.stringify(S);app.style.setProperty('--cf',S.fs+'px');
+  app.style.setProperty('--cw',WIDE+'px');app.classList.toggle('mono',!!S.mono);app.classList.toggle('wide',S.w==='wide');if(onSet)onSet()}
+applySet();
+function openSettings(){
+  const mask=document.createElement('div'),sh=document.createElement('div');mask.className='mask';sh.className='sheet';
+  const seg=(id,opts,val)=>`<div class="seg" id="${id}">${opts.map(o=>`<button data-v="${o[0]}" class="${String(o[0])===String(val)?'on':''}">${o[1]}</button>`).join('')}</div>`;
+  sh.innerHTML=`<div class="grip"></div><h2>设置</h2><p>只保存在这台手机上</p>
+  <label><span>字号</span><span id="fv">${S.fs}px</span></label><input type="range" id="fr" min="11" max="22" step="0.5" value="${S.fs}">
+  <div class="pv" id="pv">这是预览：<b>Claude</b> 的回复会用这个大小显示。</div>
+  <label><span>渲染宽度</span></label>${seg('sw',[['fit','适应屏幕'],['wide','宽渲染']],S.w)}
+  <p style="margin:-8px 2px 16px">宽渲染：按电脑的宽度排版，像看图片一样可以任意拖动，双指捏合缩放，信息量和电脑一样多。</p>
+  <label><span>正文字体</span></label>${seg('sm',[[0,'默认'],[1,'等宽（像终端）']],S.mono?1:0)}
+  <label><span>工具调用默认显示行数（点一下展开全部）</span></label>${seg('sl',[[1,'1 行'],[3,'3 行'],[8,'8 行'],[0,'全部']],S.lines)}
+  <label><span>输入框的回车键</span></label>${seg('se',[['nl','换行'],['send','发送']],S.enter)}
+  <button class="cta" id="ok">完成</button>`;
+  app.append(mask,sh);requestAnimationFrame(()=>{mask.classList.add('on');sh.classList.add('on')});
+  const close=()=>{mask.classList.remove('on');sh.classList.remove('on');setTimeout(()=>{mask.remove();sh.remove()},400)};
+  mask.onclick=close;$('#ok',sh).onclick=close;
+  const pv=$('#pv',sh);pv.style.fontSize=S.fs+'px';
+  $('#fr',sh).oninput=e=>{S.fs=+e.target.value;$('#fv',sh).textContent=S.fs+'px';pv.style.fontSize=S.fs+'px';applySet()};
+  const bind=(id,fn)=>$('#'+id,sh).onclick=e=>{const b=e.target.closest('button');if(!b)return;vib(6);$$('button',$('#'+id,sh)).forEach(x=>x.classList.toggle('on',x===b));fn(b.dataset.v);applySet()};
+  bind('se',v=>S.enter=v);bind('sw',v=>S.w=v);bind('sm',v=>S.mono=v==='1');bind('sl',v=>S.lines=+v);
+}
+
+/* ---- 聊天页：记录文字流式推送，网页自己排版 ---- */
+const KEYB=[['用量','/usage','usage'],['中断','Esc','esc'],['打断命令','Ctrl+C','ctrl-c'],['确认','回车','enter'],['↑','','up'],['↓','','down'],['←','','left'],['→','','right'],['切换模式','⇧Tab','shift-tab']];
+const keysHtml=()=>KEYB.map(([l,sub,k])=>`<button data-k="${k}">${l}${sub?`<small>${sub}</small>`:''}</button>`).join('');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function openUsage(pid){
+  const st=await api('/api/sessions').then(l=>(l.find(x=>x.pid===pid)||{}).status).catch(()=>'');
+  if(st==='busy'){toast('Claude 正在工作，空闲时再查用量');return}
+  const mask=document.createElement('div'),sh=document.createElement('div');mask.className='mask';sh.className='sheet';
+  sh.innerHTML='<div class="grip"></div><h2>用量</h2><p id="up">正在读取…</p><div id="ub"></div><div class="ud" id="ud" style="display:none"><pre></pre></div><button class="cta" id="ok">关闭</button>';
+  app.append(mask,sh);requestAnimationFrame(()=>{mask.classList.add('on');sh.classList.add('on')});
+  let live=true;
+  const close=()=>{if(!live)return;live=false;mask.classList.remove('on');sh.classList.remove('on');setTimeout(()=>{mask.remove();sh.remove()},400);api('/api/key',{pid,key:'esc'}).catch(()=>{})};
+  mask.onclick=close;$('#ok',sh).onclick=close;
+  try{await api('/api/send',{pid,text:'/usage'})}catch(x){toast(x.message);close();return}
+  const render=lines=>{
+    const a=lines.findIndex(l=>/Usage/.test(l)&&/Stats/.test(l)),b=lines.findIndex((l,i)=>i>a&&/esc to close/.test(l));
+    if(a<0)return false;const body=lines.slice(a+1,b<0?undefined:b).map(l=>l.replace(/\s+$/,'')).filter((l,i,arr)=>l.trim()||arr[i-1]&&arr[i-1].trim());
+    const used=new Set(),bars=[];
+    body.forEach((l,i)=>{const m=l.match(/(\d+)%\s+used/);if(m){const label=(body[i-1]||'').trim(),reset=/^Resets/.test((body[i+1]||'').trim())?body[i+1].trim():'';
+      bars.push({label,pct:+m[1],reset});used.add(i);used.add(i-1);if(reset)used.add(i+1)}});
+    $('#ub',sh).innerHTML=bars.map(x=>`<div class="ub"><div class="l"><b>${esc(x.label)}</b><span>${x.pct}% 已用</span></div><div class="t"><div class="f ${x.pct>=85?'d':x.pct>=60?'w':''}" style="width:${x.pct}%"></div></div><div class="r">${esc(x.reset)}</div></div>`).join('');
+    const rest=body.filter((_,i)=>!used.has(i)).join('\n').trim();const ud=$('#ud',sh);ud.style.display=rest?'':'none';$('pre',ud).textContent=rest;
+    $('#up',sh).textContent=bars.length?'':'没有读到用量，下面是窗口里的原文';return true};
+  for(let i=0;i<8&&live;i++){await sleep(i?900:1200);if(!live)return;
+    try{const r=await api('/api/screen?pid='+pid);if(render(r.lines)){break}
+      if(i===7){$('#up',sh).textContent='没有读到用量面板，下面是窗口当前内容';const ud=$('#ud',sh);ud.style.display='';$('pre',ud).textContent=r.lines.filter(l=>l.trim()).slice(-25).join('\n')}}catch(x){$('#up',sh).textContent=x.message}}
+  // 面板打开期间每 3 秒刷新一次
+  while(live){await sleep(3000);if(!live)break;try{const r=await api('/api/screen?pid='+pid);render(r.lines)}catch{}}
+}
+function showChat(pid,name,dir='fwd'){
+  stop();cur=pid;let stuck=true,first=true,cards={},seen=new Set(),sug='',prm=null,resBuf={},oldest=0,done=true,loading=false,total=1;
+  const el=go(`<div class="bar"><button class="ib" id="bk">‹ 返回</button><h1><span class="dot" id="sd"></span><span class="tt" id="tt" title="点一下跳到上一条我发的消息">${esc(name)}</span></h1><button class="ib ic" id="st" aria-label="设置"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+  <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column"><div class="chat" id="ch"><div class="zw" id="zw"><div class="inner" id="inn"><div class="top" id="tp"></div><div id="ms"></div><div class="typing" id="ty"><i></i><i></i><i></i>Claude 正在工作…</div></div></div></div><div class="sbar" id="sb"><i id="sbt"></i></div><button class="fab" id="dn">↓</button></div>
+  <div class="dock"><div class="pc" id="pc"></div><div class="keys" id="ks">${keysHtml()}</div>
+  <div class="in"><button class="kb" id="kb" aria-label="快捷键"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button><div class="box"><textarea id="tx" rows="1" placeholder="发消息…" enterkeyhint="enter" autocomplete="off"></textarea><button class="go" id="gs" aria-label="发送"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button></div></div></div>`,dir);
+  const ch=$('#ch',el),tp=$('#tp',el),ms=$('#ms',el),ty=$('#ty',el),dn=$('#dn',el),pc=$('#pc',el);
+  $('#st',el).onclick=openSettings;
+  $('#bk',el).onclick=()=>showList('back');
+  const inn=$('#inn',el),zw=$('#zw',el),sb=$('#sb',el),sbt=$('#sbt',el);
+  const wide=()=>S.w==='wide',Z=()=>wide()?S.z:1;
+  function sizeWrap(){if(wide()){zw.style.width=WIDE*S.z+'px';zw.style.height=inn.offsetHeight*S.z+'px';inn.style.transform=`scale(${S.z})`}
+    else{zw.style.width=zw.style.height='';inn.style.transform=''}}
+  onSet=()=>{sizeWrap();bar()};
+  new ResizeObserver(()=>{sizeWrap();bar()}).observe(inn);
+  // ---- 滚动条（整段对话的进度，可拖动）----
+  let sbTimer=0,dragging=false,dragP=0;
+  const geo=()=>{const H=ch.scrollHeight,C=ch.clientHeight,loaded=done?1:Math.max(.02,(total-oldest)/total);
+    const th=Math.max(46,C*Math.min(1,C/Math.max(H,1))*loaded);return{H,C,loaded,th}};
+  function bar(show){const{H,C,loaded,th}=geo();if(H<=C+4&&done){sbt.style.display='none';return}sbt.style.display='';
+    const frac=H>C?ch.scrollTop/(H-C):1,p=(1-loaded)+loaded*frac;sbt.style.height=th+'px';sbt.style.top=Math.max(0,Math.min(1,p))*(C-th)+'px';
+    if(show){sb.classList.add('on');clearTimeout(sbTimer);sbTimer=setTimeout(()=>{if(!dragging)sb.classList.remove('on')},1300)}}
+  function applyDrag(){const{H,C,loaded,th}=geo(),p=dragP;
+    if(p>=1-loaded)ch.scrollTop=((p-(1-loaded))/Math.max(loaded,.001))*(H-C);else{ch.scrollTop=0}}
+  sbt.addEventListener('touchstart',e=>{dragging=true;sb.classList.add('on','drag');e.preventDefault()},{passive:false});
+  sbt.addEventListener('touchmove',e=>{e.preventDefault();const r=ch.getBoundingClientRect(),{C,th}=geo();
+    dragP=Math.max(0,Math.min(1,(e.touches[0].clientY-r.top-th/2)/(C-th)));applyDrag()},{passive:false});
+  const endDrag=()=>{dragging=false;sb.classList.remove('drag');sbTimer=setTimeout(()=>sb.classList.remove('on'),900)};
+  sbt.addEventListener('touchend',endDrag);sbt.addEventListener('touchcancel',endDrag);
+  async function loadMore(){
+    if(loading||done||first)return false;loading=true;tp.textContent='加载更早的记录…';
+    try{const r=await api(`/api/chat/history?pid=${pid}&before=${oldest}&n=80`);
+      const h0=ch.scrollHeight,t0=ch.scrollTop,frag=document.createDocumentFragment();
+      r.items.forEach(it=>add(it,false,frag));ms.insertBefore(frag,ms.firstChild);sizeWrap();
+      ch.scrollTop=t0+(ch.scrollHeight-h0);oldest=r.before;done=r.done;tp.textContent=done?'— 对话开头 —':''}
+    catch(x){tp.textContent='加载失败，上滑重试'}
+    loading=false;bar();if(dragging)applyDrag();return true}
+  ch.onscroll=()=>{stuck=ch.scrollHeight-ch.scrollTop-ch.clientHeight<90;dn.classList.toggle('show',!stuck);bar(true);if(ch.scrollTop<600)loadMore()};
+  // ---- 点标题：跳到上一条我发的消息 ----
+  async function jumpPrev(){
+    const cr=ch.getBoundingClientRect(),topOf=r=>r.getBoundingClientRect().top-cr.top+ch.scrollTop;
+    const rows=$$('#ms .row.u',el).filter(r=>topOf(r)<ch.scrollTop-8);
+    if(!rows.length){if(!done){const ok=await loadMore();if(ok)return jumpPrev()}toast('没有更早的消息了');return}
+    const r=rows[rows.length-1];stuck=false;ch.scrollTo({top:topOf(r)-10,behavior:'smooth'});
+    r.classList.remove('flash');void r.offsetWidth;r.classList.add('flash');vib(8)}
+  $('#tt',el).onclick=jumpPrev;
+  // ---- 宽渲染：双指缩放（只做 GPU 变换，不重新排版，所以很顺）----
+  let pz=null,raf=0,lastF=null;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  ch.addEventListener('touchstart',e=>{if(wide()&&e.touches.length===2){pz={d:dist(e),z:S.z};inn.style.willChange='transform'}},{passive:true});
+  ch.addEventListener('touchmove',e=>{if(!pz||e.touches.length!==2)return;e.preventDefault();
+    const r=ch.getBoundingClientRect();lastF={z:pz.z*dist(e)/pz.d,fx:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,fy:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top};
+    if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(!lastF)return;const minZ=Math.max(.2,ch.clientWidth/WIDE*.85),z=Math.min(3,Math.max(minZ,lastF.z)),k=z/S.z;
+      const cx=ch.scrollLeft+lastF.fx,cy=ch.scrollTop+lastF.fy;S.z=z;sizeWrap();ch.scrollLeft=cx*k-lastF.fx;ch.scrollTop=cy*k-lastF.fy})},{passive:false});
+  const endPz=e=>{if(pz&&e.touches.length<2){pz=null;lastF=null;inn.style.willChange='';localStorage.rcset=JSON.stringify(S);bar()}};
+  ch.addEventListener('touchend',endPz);ch.addEventListener('touchcancel',endPz);
+  dn.onclick=()=>{stuck=true;ch.scrollTo({top:ch.scrollHeight,behavior:'smooth'})};
+  const bottom=smooth=>{if(stuck)requestAnimationFrame(()=>ch.scrollTo({top:ch.scrollHeight,behavior:smooth?'smooth':'auto'}))};
+  const setBusy=b=>{ty.classList.toggle('on',b);$('#sd',el).className='dot'+(b?' busy':'');bottom(true)};
+  // 工具调用默认只显示一行（命令第一行 + 结果第一行），点一下展开全部
+  function drawTool(c){const st=c._st,first=st.arg.split('\n')[0],multi=st.arg.includes('\n')||first.length>160;
+    c.querySelector('.ta').textContent='('+(st.open?st.arg:(first.slice(0,160)+(multi?' …':'')))+')';
+    c.classList.toggle('open',st.open);const box=c.querySelector('.tb');box.innerHTML='';
+    if(st.res){const lines=(st.res.t||'').replace(/\s+$/,'').split('\n'),N=st.open?Infinity:(S.lines||Infinity),v=lines.slice(0,N);
+      const rs=document.createElement('div');rs.className='rs';
+      rs.innerHTML='<span class="el">⎿</span><div style="flex:1;min-width:0"><pre>'+esc(lines.join('').trim()?v.join('\n'):'（无输出）')+'</pre>'+'</div>';
+      rs.onclick=()=>{st.open=!st.open;drawTool(c)};box.appendChild(rs)}}
+  function applyRes(c,it){c.classList.remove('run');if(it.err)c.classList.add('err');c._st.res=it;drawTool(c)}
+  function add(it,fresh,parent){
+    if(seen.has(it.u))return;seen.add(it.u);
+    if(it.k==='res'){const c=cards[it.id];if(c)applyRes(c,it);else resBuf[it.id]=it;return}
+    const d=document.createElement('div');
+    if(it.k==='note'){d.className='note';d.textContent=it.t}
+    else if(it.k==='tool'){d.className='row t run'+(fresh?' new':'');d._st={open:false,arg:it.arg||'',res:null};
+      d.innerHTML=`<span class="bul">●</span><div class="tcx"><div class="th"><b>${esc(it.name)}</b><span class="ta"></span></div><div class="tb"></div></div>`;
+      d.querySelector('.th').onclick=()=>{d._st.open=!d._st.open;drawTool(d)};drawTool(d);
+      cards[it.id]=d;if(resBuf[it.id]){applyRes(d,resBuf[it.id]);delete resBuf[it.id]}}
+    else if(it.k==='u'){d.className='row u'+(fresh?' new':'');d.innerHTML=`<span class="bul">❯</span><div class="msg">${esc(it.t)}</div>`}
+    else{d.className='row a'+(fresh?' new':'');d.innerHTML=`<span class="bul">●</span><div class="msg md">${md(it.t)}</div>`}
+    (parent||ms).appendChild(d);
+  }
+  // 权限确认 / 菜单：用真实选项做按钮，按方向键移动再回车
+  function renderPrompt(p){
+    prm=p;if(!p){pc.classList.remove('on');pc.innerHTML='';return}
+    const sig=JSON.stringify(p);if(pc.dataset.sig===sig)return;pc.dataset.sig=sig;
+    pc.innerHTML=(p.ctx&&p.ctx.length?`<div class="cx">${esc(p.ctx.join('\n'))}</div>`:'')+`<div class="q">${esc(p.q)}</div>`+
+      p.opts.map((o,i)=>`<button class="o${i===p.sel?' sel':''}" data-i="${i}"><i>${o.n}</i><span>${esc(o.label)}</span></button>`).join('')+`<button class="o esc" data-i="-1">取消（Esc）</button>`;
+    pc.classList.add('on');vib(15);
+  }
+  pc.onclick=async e=>{const b=e.target.closest('.o');if(!b||!prm)return;vib(10);const i=+b.dataset.i,p=prm;
+    pc.classList.remove('on');pc.dataset.sig='';
+    try{if(i<0)await api('/api/key',{pid,key:'esc'});
+      else{const d=i-p.sel;for(let k=0;k<Math.abs(d);k++){await api('/api/key',{pid,key:d>0?'down':'up'});await sleep(70)}await sleep(120);await api('/api/key',{pid,key:'enter'})}}
+    catch(x){toast(x.message)}};
+  const tx=$('#tx',el),gs=$('#gs',el),ks=$('#ks',el);
+  const syncPH=()=>{tx.placeholder=sug?sug:'发消息…';tx.classList.toggle('sg',!!sug);gs.classList.toggle('hint',!!sug&&!tx.value);gs.classList.toggle('ready',!!tx.value.trim())};
+  function connect(){
+    if(cur!==pid)return;
+    es=new EventSource('/api/chat/stream?pid='+pid);
+    es.addEventListener('reset',()=>{ms.innerHTML='';cards={};seen=new Set();resBuf={};first=true;oldest=0;done=true;tp.textContent=''});
+    es.addEventListener('items',e=>{const j=JSON.parse(e.data),wasFirst=first;
+      j.items.forEach(it=>add(it,!wasFirst));
+      if(wasFirst){oldest=j.before||0;done=j.done!==false;total=j.total||1;tp.textContent=done?'— 对话开头 —':'';first=false;stuck=true;requestAnimationFrame(()=>ch.scrollTop=ch.scrollHeight);
+        if(!ms.children.length)ms.innerHTML='<div class="empty"><i>💬</i>还没有对话<br>在下面发第一条消息</div>'}
+      else{const em=$('.empty',ms);if(em)em.remove();bottom(true)}});
+    es.addEventListener('status',e=>setBusy(JSON.parse(e.data).s==='busy'));
+    es.addEventListener('ui',e=>{const u=JSON.parse(e.data);renderPrompt(u.prompt);sug=u.suggest||'';syncPH()});
+    es.addEventListener('end',()=>{es.close();es=null;toast('这个窗口已关闭');setTimeout(()=>cur===pid&&showList('back'),1200)});
+    es.onerror=()=>{if(es){es.close();es=null}setTimeout(connect,1200)};
+  }
+  connect();
+  tx.value=localStorage['draft'+pid]||'';tx.enterKeyHint=S.enter==='send'?'send':'enter';
+  tx.oninput=()=>{tx.style.height='auto';tx.style.height=Math.min(tx.scrollHeight,150)+'px';syncPH();localStorage['draft'+pid]=tx.value};
+  tx.oninput();
+  tx.addEventListener('focus',()=>setTimeout(()=>{stuck=true;ch.scrollTop=ch.scrollHeight},350));
+  $('#kb',el).onclick=function(){ks.classList.toggle('on');this.classList.toggle('on')};
+  gs.onclick=async()=>{const t=tx.value.trim()||sug;if(!t)return;vib(12);
+    try{await api('/api/send',{pid,text:t});tx.value='';tx.oninput();localStorage.removeItem('draft'+pid);sug='';syncPH();gs.classList.remove('sent');void gs.offsetWidth;gs.classList.add('sent');stuck=true}catch(x){toast(x.message)}};
+  tx.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(S.enter==='send'||matchMedia('(hover:hover)').matches)){e.preventDefault();gs.click()}});
+  ks.onclick=async e=>{const b=e.target.closest('button');if(!b)return;vib(8);if(b.dataset.k==='usage')return openUsage(pid);try{await api('/api/key',{pid,key:b.dataset.k})}catch(x){toast(x.message)}};
+}
+
+showList('none');
+</script></body></html>
