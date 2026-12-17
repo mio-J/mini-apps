@@ -146,6 +146,7 @@ a{color:inherit;text-decoration:none}
 .dbox{width:100%;max-width:320px;background:var(--bg2);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
 .dbox h3{margin:0;font-size:17px}.dbox p{margin:0}.dbox .input{text-align:center;font-size:20px}
 .drow{display:flex;gap:8px;justify-content:center}.drow .btn{flex:1}
+.flab{padding:0 14px;margin:0 0 4px;font-size:12px;color:var(--dim)}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -207,7 +208,7 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 15;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 16;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -697,17 +698,31 @@ function RankView(el, q) {
 
 /* ============ 通用列表页：分类 / 搜索词 ============ */
 const SORTS = [['dd', '最新'], ['da', '最旧'], ['ld', '最多爱心'], ['vd', '最多指名']];
+// 分类多选筛选条（对应高级搜索的 categories 参数）：不选 = 全部
+function catFilterBar(root, sel, onChange) {
+  root.innerHTML = '<div class="flab">分类（可多选，不选为全部）</div><div class="chips wrap" id="cf" style="margin-bottom:10px"><span class="hint" style="padding:0 14px">加载中…</span></div>';
+  const box = root.querySelector('#cf');
+  const draw = cs => { box.innerHTML = `<button class="chip${sel.size ? '' : ' on'}" data-c="">全部</button>` + (cs || []).map(c => `<button class="chip${sel.has(c.title) ? ' on' : ''}" data-c="${esc(c.title)}">${esc(c.title)}</button>`).join(''); };
+  getCats(draw).then(draw).catch(() => { box.innerHTML = ''; });
+  root.onclick = e => {
+    const b = e.target.closest('[data-c]'); if (!b) return;
+    const t = b.dataset.c; if (!t) sel.clear(); else if (sel.has(t)) sel.delete(t); else sel.add(t);
+    draw(catsCache); onChange();
+  };
+}
+const searchBody = (kw, sort, sel) => ({ keyword: kw, sort, ...(sel.size ? { categories: [...sel] } : {}) });
 function ListView(el, q) {
   const kind = q.get('k'), val = q.get('v') || '';
-  let sort = 'dd';
-  el.innerHTML = `${topbar(val)}<div class="chips" id="sorts" style="margin-bottom:12px">${SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
+  let sort = 'dd'; const sel = new Set();
+  el.innerHTML = `${topbar(val)}${kind === 'cat' ? '' : '<div id="cfb"></div>'}<div class="chips" id="sorts" style="margin-bottom:12px">${SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
   const fetcher = async p => {
     const d = kind === 'cat'
       ? await apiC(`comics?page=${p}&c=${encodeURIComponent(val)}&s=${sort}`, { ttl: 10 * 60e3 })
-      : await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: { keyword: val, sort } });
+      : await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: searchBody(val, sort, sel) });
     return pageOf(d, 'comics');
   };
   const g = InfiniteGrid($('#gl', el), el, fetcher, { emptyText: '没有找到相关漫画' });
+  if (kind !== 'cat') catFilterBar($('#cfb', el), sel, () => { g.reset(); el.scrollTop = 0; });
   $('#sorts', el).onclick = e => {
     const b = e.target.closest('[data-s]'); if (!b) return;
     sort = b.dataset.s; for (const c of $('#sorts', el).children) c.classList.toggle('on', c === b);
@@ -725,14 +740,15 @@ function SearchView(el) {
     <form class="sbar" id="sf"><input class="input" id="q" type="search" placeholder="书名 / 作者 / 标签" enterkeyhint="search"><button class="btn pri" type="submit">搜索</button></form>
     <div id="pre"><div class="sec">最近搜索 <small id="clr" style="cursor:pointer">清除</small></div><div class="chips wrap" id="sh"></div>
     <div class="sec">热门关键词</div><div class="chips wrap" id="hot"></div></div>
-    <div id="res" style="display:none"><div class="chips" id="sorts" style="margin:12px 0"></div><div id="gl"></div></div>`;
+    <div id="res" style="display:none"><div id="cfb" style="margin-top:12px"></div><div class="chips" id="sorts" style="margin:0 0 12px"></div><div id="gl"></div></div>`;
   const q = $('#q', el);
   const drawHist = () => {
     $('#sh', el).innerHTML = hist().map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join('') || '<span class="hint" style="padding:0 14px">暂无</span>';
   };
   drawHist();
   apiC('keywords', { ttl: 864e5 }).then(d => { $('#hot', el).innerHTML = (d.keywords || []).map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join(''); }).catch(() => {});
-  let sort = 'dd', kw = '', grid = null;
+  let sort = 'dd', kw = '', grid = null; const sel = new Set();
+  catFilterBar($('#cfb', el), sel, () => { if (kw) run(kw); });
   $('#sorts', el).innerHTML = SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('');
   function run(k) {
     kw = k.trim(); if (!kw) return;
@@ -740,7 +756,7 @@ function SearchView(el) {
     store.set('shist', [kw, ...hist().filter(x => x !== kw)].slice(0, 15)); drawHist();
     $('#pre', el).style.display = 'none'; $('#res', el).style.display = '';
     if (grid) grid.destroy();
-    grid = InfiniteGrid($('#gl', el), el, async p => pageOf(await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: { keyword: kw, sort } }), 'comics'), { emptyText: '没有找到相关漫画' });
+    grid = InfiniteGrid($('#gl', el), el, async p => pageOf(await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: searchBody(kw, sort, sel) }), 'comics'), { emptyText: '没有找到相关漫画' });
     grid.reset(); el.scrollTop = 0;
   }
   $('#sf', el).onsubmit = e => { e.preventDefault(); run(q.value); };
