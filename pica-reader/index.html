@@ -127,6 +127,16 @@ a{color:inherit;text-decoration:none}
 .acts .btn{flex:1;padding:12px 8px;font-size:14px}
 .acts .btn.pri{flex:2}
 .acts .btn.on{color:var(--accent)}
+.cmt{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+.cmt .av{flex:none;width:38px;height:38px;border-radius:50%;background:var(--card);overflow:hidden}
+.cmt .av img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}.cmt .av img.ok{opacity:1}
+.cmt .cb{flex:1;min-width:0}.cmt .nm{font-size:13px;font-weight:600}.cmt .nm i{font-style:normal;font-weight:400;color:var(--accent2);font-size:11px;margin-left:6px}
+.cmt .nm em{font-style:normal;font-size:10px;background:var(--accent);color:#fff;border-radius:4px;padding:1px 5px;margin-left:6px}
+.cmt .ct{font-size:14px;line-height:1.6;margin:3px 0 4px;white-space:pre-wrap;word-break:break-word}
+.cmt .mt{display:flex;gap:16px;font-size:12px;color:var(--dim);align-items:center}.cmt .mt button{background:none;border:0;color:inherit;font-size:12px;padding:2px 0;cursor:pointer}.cmt .mt .on{color:var(--accent)}
+.cmt .sub{margin-top:8px;border-left:2px solid rgba(255,255,255,.08);padding-left:4px}.cmt .sub .cmt{padding:8px 0 8px 8px;border:0}.cmt .sub .av{width:28px;height:28px}
+.cmbox{display:flex;gap:8px;padding:0 14px 8px;align-items:flex-end}.cmbox textarea{flex:1;min-height:40px;max-height:120px;border:0;border-radius:12px;background:var(--card);color:var(--fg);padding:10px 12px;font-size:16px;font-family:inherit;resize:none}
+.cmtarget{padding:0 14px 6px;font-size:12px;color:var(--accent2)}.cmtarget button{background:none;border:0;color:var(--dim);margin-left:8px}
 .desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
 .desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
@@ -725,6 +735,10 @@ function DetailView(el, id) {
       <div class="sec">章节 <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
       <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>
       <div class="sec">相关推荐</div><div class="hs" id="rec"><div class="spin"></div></div>
+      <div class="sec">评论 <small id="cmn"></small></div>
+      <div class="cmtarget" id="cmt" hidden></div>
+      <div class="cmbox"><textarea id="cmi" rows="1" placeholder="说点什么…" maxlength="500"></textarea><button class="btn pri" id="cms">发送</button></div>
+      <div id="cm"></div>
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
     $('#rd', b).onclick = () => nav(`#/read/${id}/${ri.order}?p=${ri.page || 0}`);
@@ -743,7 +757,80 @@ function DetailView(el, id) {
       catch (e) { toast(e.message); }
       draw(); loadRec();
     };
-    loadRec();
+    loadRec(); drawComments(); bindComments();
+  }
+
+  /* ---------- 评论区 ---------- */
+  const CM = { tops: [], list: [], page: 0, pages: 1, total: 0, loading: false, loaded: false, err: '', open: {}, target: null };
+  const ago = t => { const d = (Date.now() - new Date(t)) / 1000; if (!(d >= 0)) return ''; if (d < 60) return '刚刚'; if (d < 3600) return (d / 60 | 0) + ' 分钟前'; if (d < 86400) return (d / 3600 | 0) + ' 小时前'; if (d < 2592000) return (d / 86400 | 0) + ' 天前'; return new Date(t).toLocaleDateString(); };
+  const cmHtml = (c, sub) => {
+    const u = c.user || c._user || {}, av = u.avatar ? thumbUrl(u.avatar) : '';
+    const op = CM.open[c._id];
+    return `<div class="cmt" data-id="${esc(c._id)}"><div class="av">${av ? imgTag(av) : ''}</div><div class="cb">
+      <div class="nm">${esc(u.name || '匿名')}<i>Lv.${u.level ?? '?'}</i>${c.isTop ? '<em>置顶</em>' : ''}</div>
+      <div class="ct">${esc(c.content)}</div>
+      <div class="mt"><span>${ago(c.created_at)}</span>
+        <button class="lk${c.isLiked ? ' on' : ''}">${c.isLiked ? '♥' : '♡'} ${c.likesCount || 0}</button>
+        ${sub ? '' : `<button class="rp">回复</button>${c.commentsCount ? `<button class="ex">${op ? '收起' : '查看 ' + c.commentsCount + ' 条回复'}</button>` : ''}`}</div>
+      ${op && !sub ? `<div class="sub">${op.loading ? '<div class="spin"></div>' : op.list.map(x => cmHtml(x, true)).join('') + (op.page < op.pages ? '<button class="chip more2">更多回复</button>' : '')}</div>` : ''}
+    </div></div>`;
+  };
+  function drawComments() {
+    const box = $('#cm', el); if (!box) return;
+    const n = $('#cmn', el); if (n) n.textContent = CM.loaded ? `共 ${CM.total} 条` : '';
+    if (!CM.loaded && !CM.err) { box.innerHTML = '<div class="spin"></div>'; if (!CM.loading) loadComments(); return; }
+    if (CM.err && !CM.list.length) { box.innerHTML = `<div class="empty">${esc(CM.err)}<br><br><button class="btn" id="cmr">重试</button></div>`; $('#cmr', box).onclick = () => { CM.err = ''; loadComments(); drawComments(); }; return; }
+    box.innerHTML = [...CM.tops, ...CM.list].map(c => cmHtml(c)).join('') || '<div class="empty">还没有评论，来抢沙发</div>';
+    if (CM.page < CM.pages) { const b = document.createElement('div'); b.style.cssText = 'text-align:center;padding:12px'; b.innerHTML = `<button class="btn" id="cmm">${CM.loading ? '加载中…' : '加载更多评论'}</button>`; box.appendChild(b); $('#cmm', b).onclick = () => { if (!CM.loading) loadComments(); }; }
+  }
+  async function loadComments() {
+    if (CM.loading) return; CM.loading = true;
+    try {
+      const d = await api(`comics/${id}/comments?page=${CM.page + 1}`);
+      const p = d.comments; CM.page = p.page; CM.pages = p.pages; CM.total = p.total;
+      if (CM.page === 1) CM.tops = d.topComments || [];
+      const seen = new Set([...CM.tops, ...CM.list].map(x => x._id));
+      p.docs.forEach(x => { if (!seen.has(x._id)) CM.list.push(x); });
+      CM.loaded = true; CM.err = '';
+    } catch (e) { CM.err = e.message || '评论加载失败'; if (CM.list.length) toast(CM.err); }
+    CM.loading = false; drawComments();
+  }
+  const findCm = cid => [...CM.tops, ...CM.list, ...Object.values(CM.open).flatMap(o => o.list || [])].find(x => x._id === cid);
+  function bindComments() {
+    const box = $('#cm', el), ta = $('#cmi', el), tg = $('#cmt', el);
+    const setTarget = c => { CM.target = c ? c._id : null; tg.hidden = !c; tg.innerHTML = c ? `回复 @${esc((c.user || c._user || {}).name || '')}<button>取消</button>` : ''; if (c) { $('button', tg).onclick = () => setTarget(null); ta.focus(); } };
+    setTarget(CM.target ? findCm(CM.target) : null);
+    $('#cms', el).onclick = async ev => {
+      const text = ta.value.trim(); if (!text) { toast('先写点内容'); return; }
+      ev.target.disabled = true;
+      try {
+        if (CM.target) { await api(`comments/${CM.target}`, { method: 'POST', body: { content: text } }); const t = findCm(CM.target); if (t) { t.commentsCount = (t.commentsCount || 0) + 1; await openReplies(t._id, true); } }
+        else { await api(`comics/${id}/comments`, { method: 'POST', body: { content: text } }); CM.page = 0; CM.list = []; CM.loaded = false; await loadComments(); }
+        ta.value = ''; setTarget(null); toast('已发送');
+      } catch (e) { toast(e.message); }
+      ev.target.disabled = false; drawComments();
+    };
+    box.onclick = async ev => {
+      const row = ev.target.closest('.cmt'); if (!row) return;
+      const cid = row.dataset.id, c = findCm(cid), t = ev.target;
+      if (t.classList.contains('lk')) {
+        t.disabled = true;
+        try { await api(`comments/${cid}/like`, { method: 'POST' }); c.isLiked = !c.isLiked; c.likesCount = Math.max(0, (c.likesCount || 0) + (c.isLiked ? 1 : -1)); } catch (e) { toast(e.message); }
+        drawComments();
+      } else if (t.classList.contains('rp')) { setTarget(c); }
+      else if (t.classList.contains('ex')) { if (CM.open[cid]) { delete CM.open[cid]; drawComments(); } else openReplies(cid); }
+      else if (t.classList.contains('more2')) openReplies(cid, false, true);
+    };
+  }
+  async function openReplies(cid, reload, more) {
+    let o = CM.open[cid];
+    if (!o || reload) o = CM.open[cid] = { list: [], page: 0, pages: 1, loading: true };
+    o.loading = !more || !o.list.length; drawComments();
+    try {
+      const d = await api(`comments/${cid}/childrens?page=${o.page + 1}`);
+      const p = d.comments; o.page = p.page; o.pages = p.pages; o.list.push(...p.docs);
+    } catch (e) { toast(e.message); if (!o.list.length) delete CM.open[cid]; }
+    if (CM.open[cid]) CM.open[cid].loading = false; drawComments();
   }
   let recHtml = '';
   async function loadRec() {
