@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0710">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="漫画">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>漫画阅读器</title>
+<style>
+:root{--bg:#0b0710;--bg2:#150f1c;--card:rgba(255,255,255,.07);--fg:#fff1f4;--dim:#9b8791;--accent:#ff3d68;--accent2:#ff8a5c;--ok:#4ade80;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--tab:56px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;visibility:hidden;z-index:0;background:var(--bg);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.view.on{visibility:visible;z-index:1}
+.view.tabv{padding-bottom:calc(var(--tab) + var(--sb) + 12px)}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) 14px 10px;background:linear-gradient(var(--bg) 70%,rgba(11,7,16,0));min-height:52px}
+.top h1{margin:0;font-size:19px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:38px;height:38px;border-radius:50%;border:0;background:var(--card);display:grid;place-items:center;cursor:pointer;flex:none;font-size:18px;line-height:1}
+.ib:active{transform:scale(.92)}
+.pad{padding:0 14px}
+.sec{margin:18px 0 8px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600}
+.sec small{font-weight:400;color:var(--dim);font-size:12px}
+/* grid + card */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 10px;padding:0 14px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+.card{display:block;min-width:0}
+.cv{aspect-ratio:3/4;border-radius:10px;background:var(--bg2) linear-gradient(110deg,transparent 30%,rgba(255,255,255,.06) 50%,transparent 70%) 0 0/200% 100%;animation:sh 1.4s linear infinite;overflow:hidden;position:relative}
+.cv img,.cv.ok{animation:none}
+.cv img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}
+.cv img.ok{opacity:1}
+.cv .bd{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);border-radius:6px;font-size:11px;padding:1px 6px;color:#ffd}
+@keyframes sh{to{background-position:-200% 0}}
+.ct{margin-top:6px;font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cs{margin-top:2px;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs{display:flex;gap:10px;overflow-x:auto;padding:0 14px 4px;scrollbar-width:none}
+.hs::-webkit-scrollbar{display:none}
+.hs .card{width:104px;flex:none}
+/* chips */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:0 14px;scrollbar-width:none;flex-wrap:nowrap}
+.chips::-webkit-scrollbar{display:none}
+.chips.wrap{flex-wrap:wrap}
+.chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:600}
+.cats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 14px}
+@media(min-width:600px){.cats{grid-template-columns:repeat(8,1fr)}}
+.cat{text-align:center;font-size:12px}
+.cat .ci{aspect-ratio:1;border-radius:14px;overflow:hidden;background:var(--bg2);position:relative}
+.cat img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s;display:block}
+.cat img.ok{opacity:1}
+.cat span{display:block;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* tab bar */
+#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none;background:rgba(15,10,20,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid rgba(255,255,255,.06);padding-bottom:var(--sb)}
+#tabbar.on{display:flex}
+#tabbar a{flex:1;height:var(--tab);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--dim)}
+#tabbar a i{font-style:normal;font-size:20px;line-height:1}
+#tabbar a.on{color:var(--accent)}
+/* misc */
+.more{text-align:center;color:var(--dim);font-size:13px;padding:22px 0}
+.btn{border:0;border-radius:12px;padding:12px 18px;background:var(--card);cursor:pointer;font-size:15px}
+.btn.pri{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:600}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.5}
+.input{width:100%;padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);outline:none;font-size:16px}
+.input:focus{border-color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:calc(var(--tab) + var(--sb) + 24px);transform:translate(-50%,20px);z-index:100;background:rgba(30,22,38,.96);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;max-width:86vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.empty{text-align:center;color:var(--dim);padding:60px 20px;font-size:14px;line-height:1.7}
+.sbar{display:flex;gap:8px;padding:0 14px}
+.sbar .input{flex:1;padding:11px 14px}
+/* login */
+.login{min-height:100%;display:flex;flex-direction:column;justify-content:center;padding:30px 24px;gap:12px;max-width:420px;margin:0 auto}
+.login img{width:72px;height:72px;border-radius:18px;margin:0 auto 6px;display:block}
+.login h1{text-align:center;margin:0 0 10px;font-size:22px}
+.login details{color:var(--dim);font-size:13px;margin-top:4px}
+.login summary{cursor:pointer;padding:6px 0}
+.hint{font-size:12px;color:var(--dim);line-height:1.6}
+.err{color:#ff8a8a;font-size:13px;line-height:1.6;min-height:1em}
+/* detail */
+.dhead{display:flex;gap:14px;padding:4px 14px 0}
+.dhead .cv{width:118px;flex:none}
+.dinfo{min-width:0;flex:1}
+.dinfo h2{margin:0 0 6px;font-size:18px;line-height:1.3}
+.dinfo p{margin:3px 0;font-size:13px;color:var(--dim)}
+.dinfo p a{color:var(--accent2)}
+.acts{display:flex;gap:10px;padding:14px}
+.acts .btn{flex:1;padding:12px 8px;font-size:14px}
+.acts .btn.pri{flex:2}
+.acts .btn.on{color:var(--accent)}
+.desc{padding:0 14px;font-size:13px;line-height:1.7;color:#d8c8cf;white-space:pre-wrap}
+.desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;padding:0 14px}
+.ep{padding:10px 6px;border-radius:10px;background:var(--card);border:0;font-size:13px;text-align:center;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep.read{color:var(--dim)}
+.ep.cur{outline:1.5px solid var(--accent);color:var(--accent)}
+/* history rows */
+.row{display:flex;gap:12px;padding:8px 14px;align-items:center}
+.row .cv{width:54px;flex:none}
+.row div.t{min-width:0;flex:1}
+.row b{display:block;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row span{font-size:12px;color:var(--dim)}
+.me-card{display:flex;align-items:center;gap:14px;padding:14px;margin:0 14px;border-radius:16px;background:var(--card)}
+.av{width:60px;height:60px;border-radius:50%;background:var(--bg2);overflow:hidden;flex:none}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.set{margin:0 14px;border-radius:16px;background:var(--card);overflow:hidden}
+.set label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;font-size:14px;border-bottom:1px solid rgba(255,255,255,.05)}
+.set label:last-child{border:0}
+.set select,.set input.t{background:rgba(255,255,255,.06);border:0;border-radius:8px;padding:6px 8px;font-size:14px;max-width:62%;outline:none}
+.set option{background:#1a1222}
+/* reader */
+.reader{background:#000;overflow-y:auto}
+.reader.paged{overflow:hidden}
+.rb{position:fixed;left:0;right:0;z-index:30;background:rgba(12,8,16,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .25s;display:flex}
+.rb.top2{top:0;padding:calc(var(--st) + 8px) 12px 8px;align-items:center;gap:10px}
+.rb.top2 b{flex:1;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb.top2 em{font-style:normal;font-size:13px;color:var(--dim)}
+.rb.bot2{bottom:0;padding:10px 12px calc(var(--sb) + 10px);align-items:center;gap:8px}
+.rb.bot2 input[type=range]{flex:1;accent-color:var(--accent)}
+.rb.hid.top2{transform:translateY(-110%)}
+.rb.hid.bot2{transform:translateY(110%)}
+.rpanel{position:fixed;left:12px;right:12px;bottom:calc(var(--sb) + 74px);z-index:31;background:rgba(24,17,32,.97);border-radius:16px;padding:14px;display:none;max-width:420px;margin:0 auto}
+.rpanel.on{display:block}
+.rpanel h4{margin:0 0 8px;font-size:13px;color:var(--dim);font-weight:500}
+.rpanel .chips{padding:0;margin-bottom:12px}
+.pg{display:block;width:100%;min-height:50vh;background:#111;margin:0;aspect-ratio:3/4}
+.pg.ok{aspect-ratio:auto;min-height:0;background:none}
+.pgw{position:relative}
+.pgw .rt{position:absolute;inset:0;display:none;place-items:center;background:#111;color:var(--dim);font-size:14px;cursor:pointer}
+.pgw.bad .rt{display:grid}
+.pgw.bad .pg{visibility:hidden}
+.endc{padding:36px 20px calc(var(--sb) + 80px);text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;color:var(--dim)}
+.pagedbox{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.pagedbox img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.spin{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--accent);animation:rot .8s linear infinite;margin:40px auto}
+@keyframes rot{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="tabbar">
+  <a href="#/home" data-go="#/home" data-t="home"><i>🏠</i>首页</a>
+  <a href="#/search" data-go="#/search" data-t="search"><i>🔍</i>搜索</a>
+  <a href="#/fav" data-go="#/fav" data-t="fav"><i>❤️</i>收藏</a>
+  <a href="#/me" data-go="#/me" data-t="me"><i>👤</i>我的</a>
+</nav>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ============ 基础工具 ============ */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pica.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('pica.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('pica.' + k); } catch {} },
+};
+const S = {
+  token: store.get('token', ''),
+  proxy: store.get('proxy', ''),
+  channel: store.get('channel', '2'),
+  quality: store.get('quality', 'original'),
+  mode: store.get('mode', 'scroll'),   // scroll | ltr | rtl
+  email: store.get('email', ''),
+};
+let toastT;
+function toast(msg, ms = 2200) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ============ Pica API ============ */
+const API_BASE = 'https://picaapi.picacomic.com';
+const API_KEY = 'C69BAF41DA5ABD1FFEDC6D2FEA56B';
+const HMAC_KEY = '~d}$Q7$eIni=V)9\\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn';
+const enc = new TextEncoder();
+let hmacKeyP;
+async function hmacHex(msg) {
+  hmacKeyP = hmacKeyP || crypto.subtle.importKey('raw', enc.encode(HMAC_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', await hmacKeyP, enc.encode(msg));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function nonce() {
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  return [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+class ApiError extends Error { constructor(msg, status, code) { super(msg); this.status = status; this.code = code; } }
+
+async function api(path, { method = 'GET', body, auth = true } = {}) {
+  const base = S.proxy ? S.proxy.replace(/\/+$/, '') : API_BASE;
+  for (let attempt = 0; ; attempt++) {
+    const time = String(Math.floor(Date.now() / 1000)), n = nonce();
+    const headers = {
+      'api-key': API_KEY, 'app-channel': S.channel, time, nonce: n,
+      signature: await hmacHex((path + time + n + method + API_KEY).toLowerCase()),
+      'app-version': '2.2.1.3.3.4', 'app-uuid': 'defaultUuid', 'image-quality': S.quality,
+      'app-platform': 'android', 'app-build-version': '44',
+      accept: 'application/vnd.picacomic.com.v1+json',
+    };
+    if (body !== undefined) headers['content-type'] = 'application/json; charset=UTF-8';
+    if (auth && S.token) headers.authorization = S.token;
+    if (!S.proxy) headers['user-agent'] = 'okhttp/3.8.1';   // 部分浏览器允许覆盖
+    let res;
+    try {
+      res = await fetch(base + '/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      if (attempt < 1) { await sleep(600); continue; }
+      throw new ApiError(S.proxy ? '无法连接代理，请检查代理地址或网络' : '网络请求失败（可能被浏览器拦截或网络不通）', 0, 'net');
+    }
+    let j = null; try { j = await res.json(); } catch {}
+    if (res.ok && j && j.code === 200) return j.data;
+    if (res.status >= 500 && attempt < 1) { await sleep(800); continue; }
+    const code = j && j.code || res.status;
+    if (res.status === 401 && auth && S.token) { onAuthLost(); throw new ApiError('登录已过期，请重新登录', 401, 'expired'); }
+    if (res.status === 401) throw new ApiError('服务器拒绝了请求（需要代理，见下方说明）', 401, 'blocked');
+    throw new ApiError((j && j.message) || ('请求失败 ' + res.status), res.status, code);
+  }
+}
+function onAuthLost() {
+  S.token = ''; store.del('token');
+  toast('登录已过期，请重新登录');
+  nav('#/login', true);
+}
+const thumbUrl = t => !t ? '' : (t.fileServer.endsWith('/') ? t.fileServer + t.path : t.fileServer + '/static/' + t.path);
+// 原始响应里 data 的键名有多一层，这里统一取出分页对象
+const pageOf = (d, key) => (d && d[key]) || { docs: [], page: 1, pages: 1 };
+
+/* ============ 本地数据：阅读历史 ============ */
+const Hist = {
+  all() { return store.get('hist', []); },
+  get(id) { return this.all().find(h => h.id === id); },
+  save(rec) {
+    const list = this.all().filter(h => h.id !== rec.id);
+    const old = this.get(rec.id);
+    rec.read = [...new Set([...(old?.read || []), rec.ep])];
+    rec.t = Date.now();
+    list.unshift(rec);
+    store.set('hist', list.slice(0, 200));
+    window.dispatchEvent(new Event('histchange'));
+  },
+  clear() { store.del('hist'); window.dispatchEvent(new Event('histchange')); },
+};
+
+/* ============ 路由与视图管理 ============ */
+const app = $('#app'), tabbar = $('#tabbar');
+const views = new Map();    // key -> {el, destroy}
+const MAX_CACHE = 10;
+let curKey = null;
+
+function nav(hash, replace) {
+  const d = (history.state?.d || 0) + (replace ? 0 : 1);
+  history[replace ? 'replaceState' : 'pushState']({ d }, '', hash);
+  render();
+}
+function back() {
+  if ((history.state?.d || 0) > 0) history.back(); else nav('#/home', true);
+}
+window.addEventListener('popstate', render);
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-go]');
+  if (!a) return;
+  e.preventDefault();
+  const h = a.dataset.go;
+  if (h === location.hash) return;
+  const isTab = /^#\/(home|search|fav|me)$/.test(h) && /^#\/(home|search|fav|me)$/.test(location.hash);
+  nav(h, isTab);
+});
+
+function parseRoute() {
+  const raw = location.hash.slice(1) || '/home';
+  const [p, qs] = raw.split('?');
+  return { path: p, q: new URLSearchParams(qs || ''), key: raw };
+}
+function mount(key, factory) {
+  let v = views.get(key);
+  if (!v) {
+    const el = document.createElement('div');
+    el.className = 'view';
+    app.appendChild(el);
+    v = { el, destroy: null };
+    views.set(key, v);
+    Object.assign(v, factory(el) || {});
+  }
+  return v;
+}
+function render() {
+  const r = parseRoute();
+  if (!S.token && r.path !== '/login') { history.replaceState({ d: history.state?.d || 0 }, '', '#/login'); return render(); }
+  if (S.token && r.path === '/login') { history.replaceState({ d: history.state?.d || 0 }, '', '#/home'); return render(); }
+  let key = r.key, factory, isTab = false;
+  const m = r.path.split('/');   // ['', 'comic', id]
+  switch (m[1]) {
+    case 'login': factory = el => LoginView(el); break;
+    case 'home': factory = el => HomeView(el); isTab = true; break;
+    case 'search': factory = el => SearchView(el); isTab = true; break;
+    case 'fav': factory = el => FavView(el); isTab = true; break;
+    case 'me': factory = el => MeView(el); isTab = true; break;
+    case 'list': factory = el => ListView(el, r.q); break;
+    case 'comic': factory = el => DetailView(el, m[2]); key = '/comic/' + m[2]; break;
+    case 'read': factory = el => ReaderView(el, m[2], +m[3], r.q); break;
+    default: nav('#/home', true); return;
+  }
+  // 阅读器不缓存：每次进入都重建
+  if (m[1] === 'read' && views.has(key)) destroyView(key);
+  const v = mount(key, factory);
+  for (const [k, o] of views) o.el.classList.toggle('on', k === key);
+  views.get(key).el.classList.add('on');
+  if (v.onShow) v.onShow();
+  curKey = key;
+  tabbar.classList.toggle('on', isTab);
+  if (isTab) for (const a of tabbar.children) a.classList.toggle('on', a.dataset.t === m[1]);
+  // 清理：离开阅读器后销毁；缓存过多时淘汰最旧的
+  for (const k of [...views.keys()]) if (k.startsWith('/read/') && k !== key) destroyView(k);
+  const evict = [...views.keys()].filter(k => k !== key && !/^\/(home|search|fav|me)$/.test(k));
+  while (views.size > MAX_CACHE && evict.length) destroyView(evict.shift());
+}
+function destroyView(k) {
+  const v = views.get(k); if (!v) return;
+  try { v.destroy && v.destroy(); } catch {}
+  v.el.remove(); views.delete(k);
+}
+
+/* ============ 通用组件 ============ */
+const imgTag = (src, cls = '') => `<img class="${cls}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}" onload="this.classList.add('ok')" onerror="this.style.display='none'" alt="">`;
+function cardHtml(c) {
+  const meta = [c.author, c.finished ? '完结' : ''].filter(Boolean).join(' · ');
+  return `<a class="card" href="#/comic/${esc(c._id)}" data-go="#/comic/${esc(c._id)}">
+    <div class="cv">${imgTag(thumbUrl(c.thumb))}</div>
+    <div class="ct">${esc(c.title)}</div><div class="cs">${esc(meta)}</div></a>`;
+}
+const topbar = (title, withBack = true, extra = '') =>
+  `<div class="top">${withBack ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
+document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
+
+// 无限滚动网格。fetcher(page) -> {docs, pages}
+function InfiniteGrid(root, scroller, fetcher, { emptyText = '没有内容' } = {}) {
+  root.innerHTML = '<div class="grid"></div><div class="more"></div>';
+  const grid = $('.grid', root), more = $('.more', root);
+  let page = 0, pages = 1, loading = false, gen = 0, count = 0;
+  const io = new IntersectionObserver(es => { if (es[0].isIntersecting) next(); }, { root: scroller, rootMargin: '600px' });
+  io.observe(more);
+  async function next() {
+    if (loading || page >= pages) return;
+    loading = true; const g = gen;
+    more.innerHTML = '<div class="spin" style="margin:0 auto"></div>';
+    try {
+      const r = await fetcher(page + 1);
+      if (g !== gen) return;
+      page = r.page || page + 1; pages = r.pages || 1;
+      grid.insertAdjacentHTML('beforeend', r.docs.map(cardHtml).join(''));
+      count += r.docs.length;
+      more.textContent = page >= pages ? (count ? '— 到底了 —' : '') : '';
+      if (!count) more.innerHTML = `<div class="empty">${emptyText}</div>`;
+    } catch (e) {
+      if (g !== gen) return;
+      more.innerHTML = `${esc(e.message)}<br><button class="btn" style="margin-top:10px">重试</button>`;
+      $('button', more).onclick = () => next();
+    } finally { if (g === gen) loading = false; }
+  }
+  return {
+    reset() { gen++; page = 0; pages = 1; loading = false; count = 0; grid.innerHTML = ''; more.textContent = ''; next(); },
+    destroy() { io.disconnect(); },
+  };
+}
+
+/* ============ 登录 ============ */
+function LoginView(el) {
+  el.innerHTML = `<form class="login">
+    <img src="icon-192.png" alt=""><h1>漫画阅读器</h1>
+    <input class="input" name="email" type="text" autocomplete="username" placeholder="账号（邮箱）" autocapitalize="off" value="${esc(S.email)}">
+    <input class="input" name="pw" type="password" autocomplete="current-password" placeholder="密码">
+    <div class="err" id="lerr"></div>
+    <button class="btn pri" type="submit">登录</button>
+    <details id="adv"><summary>网络设置（登录失败时展开）</summary>
+      <p class="hint">服务器只接受指定客户端标识，部分浏览器直连会被拒绝。可部署附带的 <code>worker.js</code>（Cloudflare Worker）并把地址填在这里，留空为直连。</p>
+      <input class="input" name="proxy" placeholder="代理地址，如 https://xxx.workers.dev" value="${esc(S.proxy)}">
+    </details>
+    <p class="hint">需要已有账号；本应用不保存密码，仅在本机保存登录凭证。</p>
+  </form>`;
+  const f = $('form', el), err = $('#lerr', el);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const email = f.email.value.trim(), pw = f.pw.value;
+    if (!email || !pw) { err.textContent = '请输入账号和密码'; return; }
+    S.proxy = f.proxy.value.trim(); store.set('proxy', S.proxy);
+    const btn = $('button[type=submit]', f); btn.disabled = true; btn.textContent = '登录中…'; err.textContent = '';
+    try {
+      const d = await api('auth/sign-in', { method: 'POST', body: { email, password: pw }, auth: false });
+      if (!d || !d.token) throw new ApiError('登录失败：未获得凭证（签名可能已失效）', 0);
+      S.token = d.token; S.email = email; store.set('token', S.token); store.set('email', email);
+      toast('登录成功');
+      nav('#/home', true);
+    } catch (e2) {
+      err.textContent = e2.message;
+      if (e2.code === 'blocked' || e2.code === 'net') $('#adv', el).open = true;
+    } finally { btn.disabled = false; btn.textContent = '登录'; }
+  };
+  return {};
+}
+
+/* ============ 首页 ============ */
+let catsCache;
+async function getCats() {
+  if (!catsCache) { const d = await api('categories'); catsCache = (d.categories || []).filter(c => !c.isWeb); }
+  return catsCache;
+}
+function HomeView(el) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('发现', false)}
+    <div class="sec">分类</div><div class="cats" id="cats"><div class="spin" style="grid-column:1/-1"></div></div>
+    <div class="sec">排行榜 <small id="lbtag"></small></div>
+    <div class="chips" id="lbtabs"><button class="chip on" data-tt="H24">24小时</button><button class="chip" data-tt="D7">7天</button><button class="chip" data-tt="D30">30天</button></div>
+    <div class="hs" id="lb" style="margin-top:10px"></div>
+    <div class="sec">随机推荐 <button class="chip" id="rnd">换一批</button></div>
+    <div class="grid" id="rndg"></div>`;
+  getCats().then(cs => {
+    $('#cats', el).innerHTML = cs.map(c => `<a class="cat" href="#/list?k=cat&v=${encodeURIComponent(c.title)}" data-go="#/list?k=cat&v=${encodeURIComponent(c.title)}"><div class="ci">${imgTag(thumbUrl(c.thumb))}</div><span>${esc(c.title)}</span></a>`).join('');
+  }).catch(e => { $('#cats', el).innerHTML = `<div class="empty" style="grid-column:1/-1;padding:20px">${esc(e.message)}</div>`; });
+  const lb = $('#lb', el); let lbTT = 'H24';
+  async function loadLb() {
+    lb.innerHTML = '<div class="spin"></div>';
+    try {
+      const d = await api(`comics/leaderboard?tt=${lbTT}&ct=VC`);
+      lb.innerHTML = (d.comics || []).map(cardHtml).join('') || '<div class="empty">暂无数据</div>';
+    } catch (e) { lb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  $('#lbtabs', el).onclick = e => {
+    const b = e.target.closest('[data-tt]'); if (!b) return;
+    lbTT = b.dataset.tt;
+    for (const c of $('#lbtabs', el).children) c.classList.toggle('on', c === b);
+    loadLb();
+  };
+  async function loadRnd() {
+    const g = $('#rndg', el); g.innerHTML = '<div class="spin" style="grid-column:1/-1"></div>';
+    try { const d = await api('comics/random'); g.innerHTML = (d.comics || []).map(cardHtml).join(''); }
+    catch (e) { g.innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(e.message)}</div>`; }
+  }
+  $('#rnd', el).onclick = loadRnd;
+  loadLb(); loadRnd();
+  return {};
+}
+
+/* ============ 通用列表页：分类 / 搜索词 ============ */
+const SORTS = [['dd', '最新'], ['da', '最旧'], ['ld', '最多爱心'], ['vd', '最多指名']];
+function ListView(el, q) {
+  const kind = q.get('k'), val = q.get('v') || '';
+  let sort = 'dd';
+  el.innerHTML = `${topbar(val)}<div class="chips" id="sorts" style="margin-bottom:12px">${SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="gl"></div>`;
+  const fetcher = async p => {
+    const d = kind === 'cat'
+      ? await api(`comics?page=${p}&c=${encodeURIComponent(val)}&s=${sort}`)
+      : await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: { keyword: val, sort } });
+    return pageOf(d, 'comics');
+  };
+  const g = InfiniteGrid($('#gl', el), el, fetcher, { emptyText: '没有找到相关漫画' });
+  $('#sorts', el).onclick = e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    sort = b.dataset.s; for (const c of $('#sorts', el).children) c.classList.toggle('on', c === b);
+    g.reset(); el.scrollTop = 0;
+  };
+  g.reset();
+  return { destroy: () => g.destroy() };
+}
+
+/* ============ 搜索 ============ */
+function SearchView(el) {
+  el.classList.add('tabv');
+  const hist = () => store.get('shist', []);
+  el.innerHTML = `${topbar('搜索', false)}
+    <form class="sbar" id="sf"><input class="input" id="q" type="search" placeholder="书名 / 作者 / 标签" enterkeyhint="search"><button class="btn pri" type="submit">搜索</button></form>
+    <div id="pre"><div class="sec">最近搜索 <small id="clr" style="cursor:pointer">清除</small></div><div class="chips wrap" id="sh"></div>
+    <div class="sec">热门关键词</div><div class="chips wrap" id="hot"></div></div>
+    <div id="res" style="display:none"><div class="chips" id="sorts" style="margin:12px 0"></div><div id="gl"></div></div>`;
+  const q = $('#q', el);
+  const drawHist = () => {
+    $('#sh', el).innerHTML = hist().map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join('') || '<span class="hint" style="padding:0 14px">暂无</span>';
+  };
+  drawHist();
+  api('keywords').then(d => { $('#hot', el).innerHTML = (d.keywords || []).map(k => `<button class="chip" data-k="${esc(k)}">${esc(k)}</button>`).join(''); }).catch(() => {});
+  let sort = 'dd', kw = '', grid = null;
+  $('#sorts', el).innerHTML = SORTS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-s="${k}">${n}</button>`).join('');
+  function run(k) {
+    kw = k.trim(); if (!kw) return;
+    q.value = kw; q.blur();
+    store.set('shist', [kw, ...hist().filter(x => x !== kw)].slice(0, 15)); drawHist();
+    $('#pre', el).style.display = 'none'; $('#res', el).style.display = '';
+    if (grid) grid.destroy();
+    grid = InfiniteGrid($('#gl', el), el, async p => pageOf(await api(`comics/advanced-search?page=${p}`, { method: 'POST', body: { keyword: kw, sort } }), 'comics'), { emptyText: '没有找到相关漫画' });
+    grid.reset(); el.scrollTop = 0;
+  }
+  $('#sf', el).onsubmit = e => { e.preventDefault(); run(q.value); };
+  q.oninput = () => { if (!q.value) { $('#pre', el).style.display = ''; $('#res', el).style.display = 'none'; } };
+  el.addEventListener('click', e => {
+    const c = e.target.closest('[data-k]'); if (c) run(c.dataset.k);
+    const s = e.target.closest('#sorts [data-s]');
+    if (s) { sort = s.dataset.s; for (const x of $('#sorts', el).children) x.classList.toggle('on', x === s); run(kw); }
+    if (e.target.id === 'clr') { store.set('shist', []); drawHist(); }
+  });
+  return { destroy: () => grid && grid.destroy() };
+}
+
+/* ============ 收藏 ============ */
+function FavView(el) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('我的收藏', false)}<div id="gl"></div>`;
+  const g = InfiniteGrid($('#gl', el), el, async p => pageOf(await api(`users/favourite?s=dd&page=${p}`), 'comics'), { emptyText: '还没有收藏，去详情页点「收藏」吧' });
+  g.reset();
+  window.addEventListener('favchange', () => g.reset());
+  return { destroy: () => g.destroy() };
+}
+
+/* ============ 漫画详情 ============ */
+const epsCache = new Map();
+async function loadEps(id) {
+  if (epsCache.has(id)) return epsCache.get(id);
+  const first = pageOf(await api(`comics/${id}/eps?page=1`), 'eps');
+  let docs = [...first.docs];
+  if (first.pages > 1) {
+    const rest = await Promise.all(Array.from({ length: first.pages - 1 }, (_, i) => api(`comics/${id}/eps?page=${i + 2}`).then(d => pageOf(d, 'eps').docs)));
+    rest.forEach(r => docs.push(...r));
+  }
+  docs.sort((a, b) => a.order - b.order);
+  epsCache.set(id, docs);
+  return docs;
+}
+function DetailView(el, id) {
+  el.innerHTML = `${topbar('详情')}<div id="body"><div class="spin"></div></div>`;
+  let comic = null, eps = [], asc = true;
+  function readBtnInfo() {
+    const h = Hist.get(id);
+    if (h && eps.find(e => e.order === h.ep)) return { order: h.ep, page: h.page, label: `继续阅读 · ${h.epTitle || '第' + h.ep + '话'}` + (h.page ? ` P${h.page + 1}` : '') };
+    return { order: eps[0]?.order, page: 0, label: '开始阅读' };
+  }
+  function draw() {
+    if (!comic) return;
+    const c = comic, ri = readBtnInfo(), h = Hist.get(id), readSet = new Set(h?.read || []);
+    const list = asc ? eps : [...eps].reverse();
+    $('#body', el).innerHTML = `
+      <div class="dhead"><div class="cv">${imgTag(thumbUrl(c.thumb), 'ok')}</div>
+        <div class="dinfo"><h2>${esc(c.title)}</h2>
+          ${c.author ? `<p>作者：<a href="#/list?k=s&v=${encodeURIComponent(c.author)}" data-go="#/list?k=s&v=${encodeURIComponent(c.author)}">${esc(c.author)}</a></p>` : ''}
+          ${c.chineseTeam ? `<p>汉化：${esc(c.chineseTeam)}</p>` : ''}
+          <p>${c.finished ? '已完结' : '连载中'} · ${c.epsCount || eps.length} 话 · ${c.pagesCount || '?'} 页</p>
+          <p>❤ ${c.totalLikes ?? c.likesCount ?? 0} · 👁 ${c.totalViews ?? c.viewsCount ?? 0}</p></div></div>
+      <div class="acts">
+        <button class="btn pri" id="rd"${ri.order == null ? ' disabled' : ''}>${esc(ri.label)}</button>
+        <button class="btn${c.isFavourite ? ' on' : ''}" id="fv">${c.isFavourite ? '★ 已收藏' : '☆ 收藏'}</button>
+        <button class="btn${c.isLiked ? ' on' : ''}" id="lk">${c.isLiked ? '♥' : '♡'}</button>
+      </div>
+      <div class="chips wrap" style="margin-bottom:12px">${[...(c.categories || []), ...(c.tags || [])].filter((v, i, a) => a.indexOf(v) === i).map(t => `<a class="chip" href="#/list?k=s&v=${encodeURIComponent(t)}" data-go="#/list?k=s&v=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
+      ${c.description ? `<div class="desc clip" id="ds">${esc(c.description.trim())}</div>` : ''}
+      <div class="sec">章节 <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
+      <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>
+      <div class="sec">相关推荐</div><div class="hs" id="rec"><div class="spin"></div></div>
+      <div style="height:calc(40px + var(--sb))"></div>`;
+    const b = $('#body', el);
+    $('#rd', b).onclick = () => nav(`#/read/${id}/${ri.order}?p=${ri.page || 0}`);
+    $('#so', b).onclick = () => { asc = !asc; draw(); };
+    const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');
+    b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${id}/${x.dataset.o}`));
+    $('#fv', b).onclick = async ev => {
+      ev.target.disabled = true;
+      try { await api(`comics/${id}/favourite`, { method: 'POST' }); c.isFavourite = !c.isFavourite; toast(c.isFavourite ? '已收藏' : '已取消收藏'); window.dispatchEvent(new Event('favchange')); }
+      catch (e) { toast(e.message); }
+      draw(); loadRec();
+    };
+    $('#lk', b).onclick = async ev => {
+      ev.target.disabled = true;
+      try { await api(`comics/${id}/like`, { method: 'POST' }); c.isLiked = !c.isLiked; toast(c.isLiked ? '已点赞' : '已取消点赞'); }
+      catch (e) { toast(e.message); }
+      draw(); loadRec();
+    };
+    loadRec();
+  }
+  let recHtml = '';
+  async function loadRec() {
+    const box = $('#rec', el); if (!box) return;
+    if (recHtml) { box.innerHTML = recHtml; return; }
+    try { const d = await api(`comics/${id}/recommendation`); recHtml = (d.comics || []).map(cardHtml).join('') || '<span class="hint">暂无</span>'; }
+    catch { recHtml = '<span class="hint">推荐加载失败</span>'; }
+    const b2 = $('#rec', el); if (b2) b2.innerHTML = recHtml;
+  }
+  (async () => {
+    try {
+      const [d, e] = await Promise.all([api(`comics/${id}`), loadEps(id)]);
+      comic = d.comic; eps = e; draw();
+    } catch (e) {
+      $('#body', el).innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" id="rt">重试</button></div>`;
+      $('#rt', el).onclick = () => { views.get('/comic/' + id)?.destroy?.(); destroyView('/comic/' + id); render(); };
+    }
+  })();
+  const onH = () => draw();
+  window.addEventListener('histchange', onH);
+  return { destroy: () => window.removeEventListener('histchange', onH) };
+}
+
+/* ============ 阅读器 ============ */
+function ReaderView(el, id, order, q) {
+  el.classList.add('reader');
+  el.style.background = '#000';
+  el.innerHTML = `<div id="rbody"></div>`;
+  // 工具条挂在 body 上，销毁时一并移除
+  const top = document.createElement('div'); top.className = 'rb top2';
+  top.innerHTML = `<button class="ib" data-back>‹</button><b id="rt">加载中…</b><em id="rc"></em>`;
+  const bot = document.createElement('div'); bot.className = 'rb bot2';
+  bot.innerHTML = `<button class="ib" id="pv">⏮</button><input type="range" id="sl" min="1" max="1" value="1"><button class="ib" id="nx">⏭</button><button class="ib" id="st">⚙</button>`;
+  const panel = document.createElement('div'); panel.className = 'rpanel';
+  panel.innerHTML = `<h4>阅读方式</h4><div class="chips" id="pm">
+      <button class="chip" data-m="scroll">上下滚动</button><button class="chip" data-m="ltr">左右翻页</button><button class="chip" data-m="rtl">右左翻页（日漫）</button></div>
+    <h4>画质（下次进入章节生效）</h4><div class="chips" id="pqq">
+      <button class="chip" data-qq="original">原图</button><button class="chip" data-qq="high">高</button><button class="chip" data-qq="medium">中</button><button class="chip" data-qq="low">低</button></div>`;
+  document.body.append(top, bot, panel);
+  const body = $('#rbody', el);
+  let eps = [], epIdx = -1, imgs = [], total = 0, cur = 0, mode = S.mode, destroyed = false, uiHidden = false;
+  let io = null, saveT = 0, startPage = Math.max(0, +q.get('p') || 0), scrolledToStart = false;
+  const alive = () => !destroyed;
+  const showUI = v => { uiHidden = !v; top.classList.toggle('hid', !v); bot.classList.toggle('hid', !v); if (!v) panel.classList.remove('on'); };
+
+  function save() {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      if (!comicMeta || epIdx < 0) return;
+      Hist.save({ id, title: comicMeta.title, thumb: comicMeta.thumb, ep: order, epTitle: eps[epIdx]?.title, page: cur });
+    }, 400);
+  }
+  let comicMeta = null;
+  function setCur(i) {
+    cur = Math.max(0, Math.min(i, Math.max(total, imgs.length) - 1));
+    $('#rc', top).textContent = `${cur + 1} / ${total || imgs.length}`;
+    $('#sl', bot).value = cur + 1;
+    save();
+  }
+
+  /* --- 滚动模式 --- */
+  function buildScroll() {
+    body.innerHTML = ''; el.classList.remove('paged');
+    body.style.cssText = '';
+    if (io) io.disconnect();
+    io = new IntersectionObserver(es => {
+      for (const e of es) if (e.isIntersecting) { const i = +e.target.dataset.i; if (scrolledToStart) setCur(i); }
+    }, { root: el, rootMargin: '-45% 0px -45% 0px' });
+    imgs.forEach((_, i) => appendScroll(i));
+    appendEnd();
+  }
+  function appendScroll(i) {
+    const w = document.createElement('div'); w.className = 'pgw'; w.dataset.i = i;
+    w.innerHTML = `<img class="pg" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(imgs[i])}" alt=""><div class="rt">加载失败，点按重试</div>`;
+    const im = $('img', w);
+    im.onload = () => { im.classList.add('ok'); w.classList.remove('bad'); };
+    im.onerror = () => w.classList.add('bad');
+    $('.rt', w).onclick = e => { e.stopPropagation(); w.classList.remove('bad'); im.src = ''; setTimeout(() => im.src = imgs[i] + (imgs[i].includes('?') ? '&' : '?') + 'r=' + Date.now(), 50); };
+    const end = $('.endc', body);
+    body.insertBefore(w, end);
+    w.firstElementChild.dataset.i = i; w.dataset.i = i;
+    io && io.observe(w);
+  }
+  function appendEnd() {
+    if ($('.endc', body)) return;
+    const d = document.createElement('div'); d.className = 'endc';
+    d.innerHTML = `<span id="endt">${imgs.length < total ? '加载中…' : '本章完'}</span>`;
+    body.appendChild(d);
+    refreshEnd();
+  }
+  function refreshEnd() {
+    const d = $('.endc', body); if (!d) return;
+    const hasNext = epIdx >= 0 && epIdx < eps.length - 1;
+    d.innerHTML = `<span>${imgs.length < total ? '加载中…' : '本章完'}</span>` +
+      (imgs.length >= total ? (hasNext ? `<button class="btn pri" id="nx2">下一章：${esc(eps[epIdx + 1].title)}</button>` : '<span>已是最新一章</span>') + '<button class="btn" id="bk2">返回详情</button>' : '');
+    const n = $('#nx2', d); if (n) n.onclick = () => gotoEp(1);
+    const b = $('#bk2', d); if (b) b.onclick = back;
+  }
+  function scrollToPage(i) {
+    const w = body.querySelector(`.pgw[data-i="${i}"]`);
+    if (w) { w.scrollIntoView(); return true; }
+    return false;
+  }
+
+  /* --- 翻页模式 --- */
+  let pagedImg = null;
+  function buildPaged() {
+    if (io) { io.disconnect(); io = null; }
+    el.classList.add('paged'); body.innerHTML = '';
+    body.innerHTML = `<div class="pagedbox"><img alt="" referrerpolicy="no-referrer"></div>`;
+    pagedImg = $('img', body);
+    pagedImg.onerror = () => { toast('图片加载失败，点按中央重试'); };
+    showPaged(cur);
+  }
+  function showPaged(i) {
+    if (!imgs.length) return;
+    i = Math.max(0, Math.min(i, imgs.length - 1));
+    pagedImg.src = imgs[i];
+    for (let k = 1; k <= 3; k++) if (imgs[i + k]) { const p = new Image(); p.referrerPolicy = 'no-referrer'; p.src = imgs[i + k]; }
+    setCur(i);
+  }
+  function step(dir) {   // dir: +1 下一页 -1 上一页
+    const n = cur + dir;
+    if (n < 0) { if (epIdx > 0) gotoEp(-1); else toast('已是第一页'); return; }
+    if (n >= total) { if (epIdx < eps.length - 1) { toast('进入下一章'); gotoEp(1); } else toast('已读完'); return; }
+    if (n >= imgs.length) { toast('加载中…'); return; }
+    showPaged(n);
+  }
+
+  /* --- 交互 --- */
+  function onTap(x, w) {
+    if (mode === 'scroll') { showUI(uiHidden); return; }
+    const r = x / w;
+    if (r < 0.3) step(mode === 'rtl' ? 1 : -1);
+    else if (r > 0.7) step(mode === 'rtl' ? -1 : 1);
+    else showUI(uiHidden);
+  }
+  let tx = 0, ty = 0, tt = 0;
+  el.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now(); }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (mode === 'scroll') return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { step((dx < 0) === (mode === 'ltr') ? 1 : -1); el._sw = Date.now(); }
+  }, { passive: true });
+  el.addEventListener('click', e => {
+    if (e.target.closest('button,.rt')) return;
+    if (el._sw && Date.now() - el._sw < 400) return;
+    onTap(e.clientX, innerWidth);
+  });
+  const onKey = e => {
+    if (curKey !== `/read/${id}/${order}` && !curKey?.startsWith(`/read/${id}/${order}`)) return;
+    if (e.key === 'ArrowRight') step(mode === 'rtl' ? -1 : 1);
+    else if (e.key === 'ArrowLeft') step(mode === 'rtl' ? 1 : -1);
+    else if (e.key === 'Escape') back();
+    else if (e.key === ' ' && mode !== 'scroll') { e.preventDefault(); step(1); }
+  };
+  document.addEventListener('keydown', onKey);
+  function gotoEp(d) {
+    const e = eps[epIdx + d]; if (!e) return;
+    nav(`#/read/${id}/${e.order}`, true);
+  }
+  $('#pv', bot).onclick = () => epIdx > 0 ? gotoEp(-1) : toast('已是第一章');
+  $('#nx', bot).onclick = () => epIdx < eps.length - 1 ? gotoEp(1) : toast('已是最后一章');
+  const sl = $('#sl', bot);
+  sl.oninput = () => { $('#rc', top).textContent = `${sl.value} / ${total || imgs.length}`; };
+  sl.onchange = () => {
+    const i = +sl.value - 1;
+    if (mode === 'scroll') { if (!scrollToPage(i)) toast('该页还在加载'); else setCur(i); } else if (i < imgs.length) showPaged(i); else toast('该页还在加载');
+  };
+  $('#st', bot).onclick = () => { panel.classList.toggle('on'); syncPanel(); };
+  function syncPanel() {
+    panel.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+    panel.querySelectorAll('[data-qq]').forEach(b => b.classList.toggle('on', b.dataset.qq === S.quality));
+  }
+  panel.onclick = e => {
+    const m = e.target.closest('[data-m]'), qq = e.target.closest('[data-qq]');
+    if (m) { mode = S.mode = m.dataset.m; store.set('mode', mode); applyMode(); syncPanel(); }
+    if (qq) { S.quality = qq.dataset.qq; store.set('quality', S.quality); syncPanel(); toast('画质已切换，重新进入章节生效'); }
+  };
+  function applyMode() {
+    const keep = cur;
+    if (mode === 'scroll') { buildScroll(); requestAnimationFrame(() => { scrolledToStart = true; scrollToPage(keep); }); }
+    else buildPaged();
+    scrolledToStart = true;
+  }
+
+  /* --- 加载 --- */
+  (async () => {
+    try {
+      const [list, detail] = await Promise.all([loadEps(id), api(`comics/${id}`).then(d => d.comic).catch(() => null)]);
+      eps = list; epIdx = eps.findIndex(e => e.order === order); comicMeta = detail || { title: '漫画', thumb: null };
+      if (epIdx < 0) throw new ApiError('章节不存在', 404);
+      $('#rt', top).textContent = `${comicMeta.title} · ${eps[epIdx].title}`;
+      body.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
+      const first = await api(`comics/${id}/order/${order}/pages?page=1`);
+      if (!alive()) return;
+      const pg = first.pages; total = pg.total || pg.docs.length;
+      const push = docs => docs.forEach(d => imgs.push(thumbUrl(d.media)));
+      push(pg.docs);
+      sl.max = total; setCur(Math.min(startPage, total - 1));
+      mode === 'scroll' ? buildScroll() : buildPaged();
+      const trySeek = () => {
+        if (scrolledToStart || mode !== 'scroll') { scrolledToStart = true; return; }
+        if (startPage === 0) { scrolledToStart = true; return; }
+        if (scrollToPage(startPage)) { scrolledToStart = true; setCur(startPage); }
+      };
+      trySeek();
+      if (startPage === 0) scrolledToStart = true;
+      // 其余分页依次加载
+      for (let p = 2; p <= pg.pages; p++) {
+        if (!alive()) return;
+        let d;
+        for (let t = 0; t < 3; t++) { try { d = await api(`comics/${id}/order/${order}/pages?page=${p}`); break; } catch (e) { if (t === 2) { toast('部分页面加载失败：' + e.message); } else await sleep(800); } }
+        if (!d) break;
+        const start = imgs.length; push(d.pages.docs);
+        if (mode === 'scroll') { for (let i = start; i < imgs.length; i++) appendScroll(i); trySeek(); }
+        refreshEnd();
+        if (startPage >= start && mode !== 'scroll' && cur === startPage) showPaged(startPage);
+      }
+      refreshEnd();
+      scrolledToStart = true;
+      setCur(cur);
+      // 阅读到末尾：滚动模式下最后一页进入视野时 cur 已更新
+    } catch (e) {
+      if (!alive()) return;
+      body.innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" id="rtry">重试</button> <button class="btn" data-back>返回</button></div>`;
+      $('#rtry', body).onclick = () => { destroyView(parseRoute().key); render(); };
+      showUI(true);
+    }
+  })();
+  // 进入 3 秒后自动收起工具条
+  setTimeout(() => { if (alive() && !panel.classList.contains('on')) showUI(false); }, 2500);
+  return {
+    destroy() {
+      destroyed = true; clearTimeout(saveT);
+      if (comicMeta && epIdx >= 0) Hist.save({ id, title: comicMeta.title, thumb: comicMeta.thumb, ep: order, epTitle: eps[epIdx]?.title, page: cur });
+      if (io) io.disconnect();
+      document.removeEventListener('keydown', onKey);
+      top.remove(); bot.remove(); panel.remove();
+    },
+  };
+}
+
+/* ============ 我的 ============ */
+function MeView(el) {
+  el.classList.add('tabv');
+  const draw = () => {
+    const hs = Hist.all().slice(0, 30);
+    el.innerHTML = `${topbar('我的', false)}
+      <div class="me-card" id="prof"><div class="av"></div><div style="min-width:0;flex:1"><b id="pn">加载中…</b><div class="hint" id="pl"></div></div><button class="btn" id="pu" style="padding:8px 12px;font-size:13px">打卡</button></div>
+      <div class="sec">阅读历史 <small id="hc" style="cursor:pointer">清空</small></div>
+      ${hs.map(h => `<a class="row" href="#/comic/${esc(h.id)}" data-go="#/comic/${esc(h.id)}"><div class="cv">${imgTag(thumbUrl(h.thumb))}</div><div class="t"><b>${esc(h.title)}</b><span>${esc(h.epTitle || '')}${h.page ? ' · P' + (h.page + 1) : ''}</span></div></a>`).join('') || '<div class="hint" style="padding:0 14px 8px">还没有阅读记录</div>'}
+      <div class="sec">设置</div>
+      <div class="set">
+        <label>阅读方式<select id="s-mode"><option value="scroll">上下滚动</option><option value="ltr">左右翻页</option><option value="rtl">右左翻页</option></select></label>
+        <label>图片画质<select id="s-q"><option value="original">原图</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
+        <label>分流线路<select id="s-ch"><option value="1">线路 1</option><option value="2">线路 2</option><option value="3">线路 3</option></select></label>
+        <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
+      </div>
+      <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后返回页面重新进入漫画生效。</p>
+      <div style="padding:6px 14px 20px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>`;
+    $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel;
+    $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
+    $('#s-q', el).onchange = e => { S.quality = e.target.value; store.set('quality', S.quality); };
+    $('#s-ch', el).onchange = e => { S.channel = e.target.value; store.set('channel', S.channel); catsCache = null; toast('已切换线路'); };
+    $('#s-px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
+    $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
+    $('#lo', el).onclick = () => {
+      if (!confirm('退出登录？')) return;
+      S.token = ''; store.del('token'); views.forEach((v, k) => destroyView(k)); nav('#/login', true);
+    };
+    loadProfile();
+  };
+  async function loadProfile() {
+    try {
+      const u = (await api('users/profile')).user || {};
+      $('#pn', el).textContent = u.name || '用户';
+      $('#pl', el).textContent = `Lv.${u.level ?? '?'} ${u.title || ''}  ·  ${u.email || ''}`;
+      if (u.avatar) $('.av', el).innerHTML = imgTag(thumbUrl(u.avatar), 'ok');
+      const pu = $('#pu', el);
+      if (u.isPunched) { pu.textContent = '已打卡'; pu.disabled = true; }
+      pu.onclick = async () => {
+        pu.disabled = true;
+        try { await api('users/punch-in', { method: 'POST' }); pu.textContent = '已打卡'; toast('打卡成功'); }
+        catch (e) { toast(e.message); pu.disabled = false; }
+      };
+    } catch (e) { const n = $('#pn', el); if (n) n.textContent = e.message; }
+  }
+  draw();
+  const onH = () => { if (curKey === '/me') draw(); };
+  window.addEventListener('histchange', onH);
+  return { onShow: () => draw(), destroy: () => window.removeEventListener('histchange', onH) };
+}
+
+/* ============ 启动 ============ */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+</script>
+</body>
+</html>
