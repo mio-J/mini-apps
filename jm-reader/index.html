@@ -310,7 +310,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 13;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 14;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -580,9 +580,12 @@ const topbar = (title, withBack = true, extra = '') =>
 const pageOf = (d, per = 80) => ({ docs: d.content || d.list || [], pages: Math.max(1, Math.ceil((d.total || 0) / per)) });
 
 /* ============ 记住上次打开的页面（后台被杀后重新打开就回到这里） ============ */
+let ST = store.get('stack', []);   // 应用内的返回栈（与 history.state.d 一一对应），重开后据此重建
 function saveLast() {
   const h = location.hash;
   if (!h || h.startsWith('#/login')) return;
+  const d = history.state?.d || 0;
+  ST.length = Math.min(ST.length, d); ST[d] = h; store.set('stack', ST);
   const v = document.querySelector('.view.on');
   const gp = v && v._pos && v._pos();
   store.set('last', { h, y: gp || /^#\/read\//.test(h) || !v ? 0 : Math.round(v.scrollTop), pg: gp ? gp.pg : 0, off: gp ? gp.off : 0, t: Date.now() });
@@ -600,8 +603,14 @@ function restoreLast() {   // 只在“全新启动、地址里没有页面”�
   if (h === '#/home') return 0;
   const m = h.match(/^#\/read\/([^/?]+)\/(\d+)$/);
   if (m) { const x = Hist.get(m[1]); if (x && String(x.ep) === m[2] && x.page) h += '?p=' + x.page; }
-  history.replaceState({ d: 0 }, '', '#/home');   // 垫一层首页，返回键回到首页
-  history.pushState({ d: 1 }, '', h);
+  // 重建整条返回栈：首页 → … → 上次页面，这样“返回”还是一层层退回去
+  let st = ST.filter(Boolean);
+  if (!st.length || st[st.length - 1].split('?')[0] !== l.h.split('?')[0]) st = [l.h];
+  st[st.length - 1] = h;
+  if (!/^#\/(home|rank|search|fav|me)$/.test(st[0])) st.unshift('#/home');
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+  ST = st;
   if (l.pg) { RESUME = { key: h.slice(1), pg: l.pg, off: l.off || 0 }; return 0; }
   return l.y || 0;
 }
