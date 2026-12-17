@@ -1,13 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
 <defs>
- <radialGradient id="bg" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="#1c1538"/><stop offset="1" stop-color="#07050f"/></radialGradient>
- <linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff8a4c"/><stop offset=".35" stop-color="#ff3d8a"/><stop offset=".7" stop-color="#8a4dff"/><stop offset="1" stop-color="#3ad0ff"/></linearGradient>
- <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
- <filter id="glow2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a4a22"/><stop offset="1" stop-color="#14290f"/></linearGradient>
+ <filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="18"/></filter>
 </defs>
-<rect width="512" height="512" fill="url(#bg)"/>
-<circle cx="256" cy="256" r="128" fill="none" stroke="url(#g)" stroke-width="44" opacity=".75" filter="url(#glow)"/>
-<circle cx="256" cy="256" r="128" fill="none" stroke="url(#g)" stroke-width="34" opacity=".55" filter="url(#glow2)"/>
-<circle cx="256" cy="256" r="128" fill="none" stroke="url(#g)" stroke-width="28"/>
-<circle cx="256" cy="256" r="113" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+<rect width="1254" height="1254" fill="url(#bg)"/>
+<g transform="translate(627 712) scale(1.18) translate(-636 -640)" filter="url(#sh)" opacity=".35"><g fill="#000">  <polygon points="298,328 740,545 505,716"/>  <polygon points="492,706 770,758 540,858"/>  <polygon points="493,705 348,943 540,853"/>  <polygon points="497,710 735,548 845,453 820,556 765,758"/>  <polygon points="845,453 975,538 820,556"/></g></g>
+<g transform="translate(627 627) scale(1.18) translate(-636 -640)">
+ <g >
+  <polygon points="298,328 740,545 505,716" fill="#8fb064"/>
+  <polygon points="492,706 770,758 540,858" fill="#8fb064"/>
+  <polygon points="493,705 348,943 540,853" fill="#d98a5a"/>
+  <polygon points="497,710 735,548 845,453 820,556 765,758" fill="#f1e2b4"/>
+  <polygon points="845,453 975,538 820,556" fill="#f6d98f"/>
+ </g>
+</g>
 </svg>
