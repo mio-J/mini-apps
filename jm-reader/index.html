@@ -203,6 +203,7 @@ a{color:inherit;text-decoration:none}
 .pgph{display:block;width:100%;aspect-ratio:3/4;background:#111}
 .pgw .pg{display:block;width:100%;height:auto}
 .slide canvas,.slide .pgimg{max-width:100%;max-height:100%;pointer-events:none}
+.tro{font-size:11px;opacity:.6;margin:2px 0 4px;word-break:break-all}
 </style>
 </head>
 <body>
@@ -310,7 +311,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 17;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 18;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -479,6 +480,70 @@ const Fav = {
     else list.unshift({ id: c.id, name: c.name, author: c.author, t: Date.now() });
     store.set('fav', list); window.dispatchEvent(new Event('favchange'));
     return this.has(c.id);
+  },
+};
+
+/* ============ 标题翻译（批量请求 + 本地缓存） ============ */
+// 只翻译卡片/列表/详情/历史里的作品标题，不碰评论和正文；一屏的标题合并成一次请求。
+const TR = {
+  on: store.get('tr', false), cache: store.get('trc', {}), pend: new Set(), busy: false, off: 0, warned: false, t1: 0, t2: 0, st: '还没有请求过',
+  SEL: '.card .ct, .ri b, .dinfo h2, .row .t b',
+  need: s => /[\u3040-\u30ff\uac00-\ud7af]/.test(s) || (!/[\u4e00-\u9fff]/.test(s) && /[A-Za-z]{3}/.test(s)),   // 含假名/韩文，或纯英文才翻
+  apply(el, o, t) {
+    el.dataset.o = o; el.textContent = t; el.title = o;
+    if (el.matches('.dinfo h2') && !el.nextElementSibling?.classList.contains('tro')) el.insertAdjacentHTML('afterend', `<div class="tro">${esc(o)}</div>`);
+  },
+  scan() {
+    if (!this.on) return;
+    let added = false;
+    document.querySelectorAll(this.SEL).forEach(el => {
+      if (el.dataset.o) return;
+      const o = el.textContent.trim();
+      if (!o || !this.need(o)) return;
+      if (this.cache[o]) this.apply(el, o, this.cache[o]);
+      else if (!this.pend.has(o)) { this.pend.add(o); added = true; }
+    });
+    if (added || this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 500); }
+  },
+  restore() {
+    document.querySelectorAll('[data-o]').forEach(el => { el.textContent = el.dataset.o; el.removeAttribute('title'); delete el.dataset.o; });
+    document.querySelectorAll('.tro').forEach(x => x.remove());
+  },
+  set(on) { this.on = on; store.set('tr', on); on ? this.scan() : this.restore(); },
+  async flush() {
+    if (this.busy || !this.pend.size) return;
+    if (Date.now() < this.off) { this.t2 = setTimeout(() => this.flush(), this.off - Date.now() + 100); return; }
+    this.busy = true;
+    // 按语言分批：同一批只放同一种语言，避免整批被判成一种语言而翻错（日/韩/英各一次请求）
+    const lang = t => /[\u3040-\u30ff]/.test(t) ? 'ja' : /[\uac00-\ud7af]/.test(t) ? 'ko' : 'en';
+    const batch = []; let len = 0, sl = '';
+    for (const t of this.pend) {
+      if (!sl) sl = lang(t);
+      if (lang(t) !== sl) continue;
+      if (batch.length >= 30 || len + t.length > 2500) break; batch.push(t); len += t.length + 1;
+    }
+    try {
+      const r = await fetch('https://translate.googleapis.com/translate_a/single', { method: 'POST', signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams({ client: 'gtx', sl, tl: 'zh-CN', dt: 't', q: batch.join('\n') }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      const out = (d[0] || []).map(seg => seg[0] || '').join('').split('\n').map(x => x.trim());   // 译文按换行一一对应
+      if (out.length !== batch.length) throw new Error('翻译结果条数对不上');
+      batch.forEach((t, i) => { this.cache[t] = out[i] || t; this.pend.delete(t); });
+      const ks = Object.keys(this.cache); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete this.cache[k]);
+      store.set('trc', this.cache); this.warned = false; this.st = `成功：最近一次一次性翻译了 ${batch.length} 个标题`;
+      this.scan();
+    } catch (e) {
+      this.off = Date.now() + 5 * 60e3;   // 被限流/失败：5 分钟后再试，期间显示原文
+      this.st = '失败：' + (/^HTTP 429/.test(e.message) ? '被 Google 限流（429），稍后自动重试' : e.name === 'TypeError' ? '请求被拦截（网络不通，或接口不允许网页跨域调用）' : e.message);
+      if (!this.warned) { this.warned = true; toast('标题翻译暂时不可用，稍后自动重试'); }
+    }
+    this.busy = false;
+    if (this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 800); }
+  },
+  start() {
+    new MutationObserver(() => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.scan(), 150); }).observe(document.getElementById('app'), { childList: true, subtree: true });
+    this.scan();
   },
 };
 
@@ -1427,14 +1492,19 @@ function MeView(el) {
         <label>阅读方式<select id="s-mode"><option value="scroll">上下滚动</option><option value="ltr">左右翻页</option><option value="rtl">右左翻页</option></select></label>
         <label>点击屏幕<select id="s-tap"><option value="next">翻下一页</option><option value="menu">仅呼出菜单</option></select></label>
         <label>动画<select id="s-anim"><option value="1">开</option><option value="0">关</option></select></label>
+        <label>标题翻译<select id="s-tr"><option value="0">关</option><option value="1">开（日/韩/英→中文）</option></select></label>
+        <p class="hint" id="trs" style="padding:0 14px 8px"></p>
       </div>
       <div style="padding:14px"><button class="btn" id="cc" style="width:100%">清除数据缓存</button></div>
       <div class="hint" style="padding:0 14px 20px;text-align:center;font-size:11px">${esc(viewInfo())}</div>
       <p class="hint" style="padding:0 28px 18px">收藏和阅读历史只保存在本机浏览器里。</p>`;
-    $('#s-mode', el).value = S.mode; $('#s-tap', el).value = S.tap; $('#s-anim', el).value = S.anim ? '1' : '0';
+    $('#s-mode', el).value = S.mode; $('#s-tap', el).value = S.tap; $('#s-anim', el).value = S.anim ? '1' : '0'; $('#s-tr', el).value = TR.on ? '1' : '0';
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
     $('#s-tap', el).onchange = e => { S.tap = e.target.value; store.set('tap', S.tap); };
     $('#s-anim', el).onchange = e => { S.anim = e.target.value === '1'; store.set('anim', S.anim); };
+    const trs = () => { const x = $('#trs', el); if (x) x.textContent = TR.on ? '翻译状态：' + TR.st + `（已缓存 ${Object.keys(TR.cache).length} 个）` : ''; };
+    trs(); const trt = setInterval(() => { if (!el.isConnected) clearInterval(trt); else trs(); }, 1500);
+    $('#s-tr', el).onchange = e => { TR.set(e.target.value === '1'); trs(); };
     $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
     $('#cc', el).onclick = async () => { await DB.clear(); toast('已清除缓存'); };
     $('#spd', el).onclick = speedTest;
@@ -1500,6 +1570,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 const _ry = restoreLast();
 render();
 if (_ry) restoreScroll(_ry);
+TR.start();
 
 </script>
 </body>
