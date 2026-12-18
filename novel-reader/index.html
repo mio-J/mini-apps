@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e1412">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="小说">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png" type="image/png">
+<title>小说阅读</title>
+<style>
+:root{--bg:#0e1412;--bg2:#151d1a;--card:rgba(255,255,255,.07);--fg:#eaf3ee;--dim:#8da197;--accent:#5fcf9a;--accent2:#b4f0cf;--line:rgba(255,255,255,.09);
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:var(--bg)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;background:var(--bg);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) 14px 10px;background:linear-gradient(var(--bg) 72%,rgba(14,20,18,0));min-height:52px}
+.top h1{margin:0;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--card);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.on{background:linear-gradient(135deg,var(--accent),#2fa876);color:#06150e;font-weight:600}
+.btn{border:0;border-radius:12px;padding:11px 18px;background:var(--card);cursor:pointer;font-size:15px}
+.btn.pri{background:linear-gradient(135deg,var(--accent),#2fa876);color:#06150e;font-weight:700}
+.sec{padding:16px 16px 8px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
+.sec small{font-weight:400;color:var(--dim);font-size:12.5px;cursor:pointer}
+.hint{color:var(--dim);font-size:13px;line-height:1.6}
+.sbox{display:flex;gap:8px;padding:0 14px 6px}
+.sbox input{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px;outline:none}
+.sbox input:focus{border-color:var(--accent)}
+.sbox .btn{padding:0 16px;height:42px}
+.seg{display:flex;gap:8px;padding:8px 14px}
+.shelf{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;padding:0 14px}
+.bk{display:block;min-width:0;position:relative}
+.bk .cv,.li .cv{position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#1c2a24,#23342c)}
+.bk .cv img,.li .cv img,.dh .cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.bk .cv img.ok,.li .cv img.ok,.dh .cv img.ok{opacity:1}
+.cv .ph{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:14px;font-weight:700;color:#7fb79d;line-height:1.3}
+.bk .ct{margin-top:6px;font-size:13.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bk .cs{margin-top:2px;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{position:absolute;top:6px;right:6px;background:#ff6a5f;color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;z-index:2}
+.li{display:flex;gap:12px;padding:10px 14px;align-items:flex-start;border-bottom:1px solid var(--line)}
+.li .cv{width:64px;flex:none;border-radius:6px}
+.li .tx{flex:1;min-width:0}
+.li b{font-size:16px;display:block;line-height:1.3}
+.li .m{font-size:12.5px;color:var(--dim);margin-top:3px;line-height:1.45}
+.li .m em{font-style:normal;color:var(--accent2)}
+.dh{display:flex;gap:14px;padding:4px 16px 6px}
+.dh .cv{position:relative;width:104px;flex:none;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#1c2a24,#23342c)}
+.dh h2{margin:2px 0 8px;font-size:21px;line-height:1.25}
+.dh .m{font-size:13px;color:var(--dim);line-height:1.75}
+.acts{display:flex;gap:10px;padding:12px 16px}
+.acts .btn{flex:1;text-align:center}
+.intro{padding:2px 16px 6px;font-size:14px;line-height:1.75;color:#cfdad4;white-space:pre-wrap}
+.intro.cl{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.more{padding:0 16px 8px;color:var(--accent);font-size:13px;cursor:pointer}
+.cl-row{display:flex;gap:8px;padding:0 16px 10px;align-items:center}
+.eps{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 14px 20px}
+.ep{border:0;background:var(--card);border-radius:10px;padding:10px 11px;font-size:13.5px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep.cur{background:linear-gradient(135deg,var(--accent),#2fa876);color:#06150e;font-weight:600}
+.ep.read{color:var(--dim)}
+.empty{padding:40px 24px;text-align:center;color:var(--dim);line-height:1.8}
+.spin{width:26px;height:26px;margin:34px auto;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.set label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line);font-size:15px}
+.set select,.set .input{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:14px;max-width:62%}
+.set .input{width:62%}
+#toast{position:fixed;left:50%;bottom:calc(var(--sb) + 90px);transform:translate(-50%,12px);background:rgba(30,42,36,.96);padding:10px 16px;border-radius:12px;font-size:14px;max-width:84%;text-align:center;opacity:0;pointer-events:none;transition:.22s;z-index:99;line-height:1.45}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;padding-bottom:var(--sb);background:rgba(14,20,18,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+.tabs a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--dim)}
+.tabs a svg{width:22px;height:22px}
+.tabs a.on{color:var(--accent)}
+.view.tabv{padding-bottom:calc(54px + var(--sb) + 14px)}
+
+/* ---- 阅读器 ---- */
+.rd{--rbg:#0f1315;--rfg:#b5bdc0;--rdim:#6d777b;--rbar:rgba(18,24,26,.97);position:fixed;inset:0;background:var(--rbg);color:var(--rfg);z-index:30}
+.rd.t-sepia{--rbg:#f2e6cb;--rfg:#4a3b27;--rdim:#9a8769;--rbar:rgba(236,224,195,.98)}
+.rd.t-day{--rbg:#fafafa;--rfg:#2a2a2a;--rdim:#999;--rbar:rgba(240,240,240,.98)}
+.rd.t-green{--rbg:#cfe6d2;--rfg:#27402f;--rdim:#6f8a76;--rbar:rgba(190,215,194,.98)}
+.rd.t-black{--rbg:#000;--rfg:#9aa3a6;--rdim:#5a6366;--rbar:rgba(14,14,14,.98)}
+.rd .sc{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:calc(var(--st) + 22px) var(--pad,20px) 0}
+.rd article{max-width:720px;margin:0 auto}
+.rd h2{margin:0 0 .9em;font-size:1.25em;line-height:1.4;color:var(--rfg)}
+.rd p{margin:0 0 var(--ps,.9em);text-indent:2em;line-height:var(--lh,1.9);font-size:var(--fs,19px);text-align:justify;word-break:break-word}
+.rd.serif p,.rd.serif h2{font-family:"Songti SC","Noto Serif SC","STSong",serif}
+.rd .end{max-width:720px;margin:26px auto 0;padding-bottom:calc(var(--sb) + 80px);text-align:center}
+.rd .end .btn{width:100%;margin-bottom:10px;background:rgba(127,127,127,.16);color:var(--rfg)}
+.rd .end .btn.pri{color:#06150e}
+.rd .end .hint{color:var(--rdim)}
+.rd .bar{position:absolute;left:0;right:0;z-index:3;background:var(--rbar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .22s ease;color:var(--rfg)}
+.rd .bar.top{top:0;padding:calc(var(--st) + 8px) 12px 8px;display:flex;align-items:center;gap:10px;transform:translateY(-110%);background:var(--rbar);min-height:0}
+.rd .bar.bot{bottom:0;padding:8px 8px calc(var(--sb) + 8px);display:flex;justify-content:space-around;transform:translateY(110%)}
+.rd.menu .bar.top,.rd.menu .bar.bot{transform:none}
+.rd .bar .ib{background:rgba(127,127,127,.18);color:var(--rfg)}
+.rd .bar.top b{flex:1;min-width:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd .bar.bot button{flex:1;border:0;background:none;padding:6px 0;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--rfg);cursor:pointer}
+.rd .bar.bot button svg{width:22px;height:22px}
+.rd .bar.bot button:disabled{opacity:.35}
+.rd .pg{position:absolute;right:10px;bottom:calc(var(--sb) + 8px);font-size:11px;color:var(--rdim);z-index:2;pointer-events:none}
+.sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;animation:fd .2s both}
+@keyframes fd{from{opacity:0}}
+.sheet .pn{width:100%;max-height:78vh;background:#18221e;color:var(--fg);border-radius:18px 18px 0 0;padding:6px 0 calc(var(--sb) + 8px);display:flex;flex-direction:column;animation:up .25s both}
+@keyframes up{from{transform:translateY(40px)}}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px}
+.sheet .hd b{font-size:16px}
+.sheet .bd{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.sheet .row{display:flex;align-items:center;gap:12px;padding:12px 18px;font-size:14px}
+.sheet .row>span:first-child{width:52px;flex:none;color:var(--dim)}
+.sheet .row .opts{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.sheet .row .opts button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:7px 12px;font-size:13.5px;cursor:pointer}
+.sheet .row .opts button.on{border-color:var(--accent);color:var(--accent)}
+.sheet .row input[type=range]{flex:1;accent-color:var(--accent)}
+.sheet .row .opts button.sw{width:32px;height:32px;border-radius:50%;border:2px solid var(--line);padding:0;cursor:pointer}
+.sheet .row .opts button.sw.on{border-color:var(--accent)}
+.sw.on{border-color:var(--accent)}
+.toc button{display:block;width:100%;text-align:left;border:0;background:none;padding:12px 18px;font-size:14.5px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toc button.cur{color:var(--accent);font-weight:700}
+.toc button.read{color:var(--dim)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+/* ============ 基础工具 ============ */
+const APP_VER = 1;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('nv.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('nv.' + k, JSON.stringify(v)); } catch {} },
+};
+const DEFAULT_PROXY = 'https://pica-proxy.2691501851.workers.dev';
+const S = {
+  proxy: store.get('proxy', '') || (() => { try { return JSON.parse(localStorage.getItem('copy.proxy') || localStorage.getItem('pica.proxy') || 'null') || ''; } catch { return ''; } })(),   // 与漫画 App 共用同一个 Worker
+  fs: store.get('fs', 19), lh: store.get('lh', 1.9), theme: store.get('theme', 'night'), serif: store.get('serif', false),
+  pad: store.get('pad', 20), tap: store.get('tap', 'zone'), wake: store.get('wake', true),
+};
+let toastT;
+function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const proxyBase = () => (S.proxy || DEFAULT_PROXY).replace(/\/+$/, '');
+
+/* ============ 数据源：飘天文学（经 Cloudflare Worker 通用代理 /_p 抓取，解析在本页完成） ============ */
+// 这样以后换书源/加站点只需要改这里，不用动 Worker。
+class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
+const NV = 'https://www.piaotia.com';
+async function px(url, { cs = '', enc = '', timeout = 25000 } = {}) {
+  const qs = new URLSearchParams({ url, ...(cs && { cs }), ...(enc && { enc }) });
+  let r;
+  try { r = await fetch(`${proxyBase()}/_p?${qs}`, { signal: AbortSignal.timeout(timeout) }); }
+  catch (e) { throw new ApiError(e.name === 'TimeoutError' ? '请求超时，请重试' : '连不上代理：检查网络或「我的」里的代理地址', 'net'); }
+  if (!r.headers.get('x-p-ver')) throw new ApiError('代理还没升级：请把最新的 worker.js 重新部署到 Cloudflare（详见「我的」）', 'proxy');
+  if (!r.ok) { const d = await r.json().catch(() => null); throw new ApiError(d?.error || '源站返回 ' + r.status, 'src'); }
+  return { url: r.headers.get('x-final-url') || url, html: await r.text() };
+}
+const dir = id => `${Math.floor(id / 1000)}/${id}`;
+const ents = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", hellip: '…', mdash: '—', ldquo: '“', rdquo: '”' };
+const decodeEnt = t => t.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&(\w+);/g, (m, n) => ents[n] ?? m);
+const plain = h => decodeEnt(h.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+function bookMeta(html, id) {
+  const g = re => (html.match(re) || [])[1]?.trim() || '';
+  const intro = (html.match(/内容简介：<\/span><br \/>([\s\S]*?)<\/td>/) || [])[1] || '';
+  return {
+    id: String(id), title: plain(g(/<h1>([\s\S]*?)<\/h1>/)), author: g(/作&nbsp;&nbsp;&nbsp; 者：([^<]*)</), type: g(/类&nbsp;&nbsp;&nbsp; 别：([^<]*)</),
+    status: g(/文章状态：([^<]*)</), updated: g(/最后更新：([^<]*)</), words: g(/全文长度：([^<]*)</),
+    intro: intro.split(/<br\s*\/?>/i).map(plain).filter(Boolean).join('\n'), cover: `${NV}/files/article/image/${dir(id)}/${id}s.jpg`,
+  };
+}
+const SRC = {
+  async search({ q, by }) {
+    const type = by === 'author' ? 'author' : 'articlename';
+    const { url, html } = await px(`${NV}/modules/article/search.php?searchtype=${type}&searchkey=${encodeURIComponent(q)}`, { cs: 'gbk', enc: 'gbk' });
+    const one = url.match(/\/bookinfo\/\d+\/(\d+)\.html/);
+    if (one) { const m = bookMeta(html, one[1]); return { list: [{ id: m.id, title: m.title, author: m.author, cover: m.cover, latest: '', updated: m.updated, words: m.words, status: m.status }] }; }
+    const list = [];
+    for (const tr of html.match(/<tr>\s*<td class="odd"><a href="[^"]*\/bookinfo\/[\s\S]*?<\/tr>/g) || []) {
+      const m = tr.match(/bookinfo\/\d+\/(\d+)\.html">([^<]*)<\/a>[\s\S]*?<td class="even"><a[^>]*>([\s\S]*?)<\/a><\/td>\s*<td class="odd">([^<]*)<\/td>\s*<td class="even">([^<]*)<\/td>\s*<td class="odd"[^>]*>([^<]*)<\/td>\s*<td class="even"[^>]*>([^<]*)<\/td>/);
+      if (m) list.push({ id: m[1], title: plain(m[2]), latest: plain(m[3]), author: plain(m[4]), words: m[5].trim(), updated: m[6].trim(), status: m[7].trim(), cover: `${NV}/files/article/image/${dir(m[1])}/${m[1]}s.jpg` });
+    }
+    return { list };
+  },
+  async book({ id }) {
+    const [info, idx] = await Promise.all([px(`${NV}/bookinfo/${dir(id)}.html`, { cs: 'gbk' }), px(`${NV}/html/${dir(id)}/index.html`, { cs: 'gbk' })]);
+    const chapters = []; let vol = '';
+    for (const m of idx.html.matchAll(/<div class="list">([^<]*)<\/div>|<li><a href="(\d+)\.html">([^<]*)<\/a><\/li>/g)) {
+      if (m[1] !== undefined) vol = plain(m[1]); else chapters.push({ c: m[2], t: plain(m[3]), ...(vol ? { v: vol } : {}) });
+    }
+    return { ...bookMeta(info.html, id), chapters };
+  },
+  async chap({ id, c }) {
+    const { html } = await px(`${NV}/html/${dir(id)}/${c}.html`, { cs: 'gbk' });
+    const title = plain((html.match(/<H1>[\s\S]*?<\/a>([\s\S]*?)<\/H1>/i) || [])[1] || (html.match(/<title>([^<]*)<\/title>/) || [])[1] || '');
+    const s = html.indexOf('</table>', html.indexOf('<H1>')), b = html.indexOf('&nbsp;&nbsp;', s);
+    if (b < 0) throw new ApiError('没有解析到正文（源站页面可能改版了）', 'src');
+    const paras = decodeEnt(html.slice(b, html.indexOf('</div>', b)).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ')).split('\n').map(x => x.trim()).filter(Boolean);
+    return { title, paras };
+  },
+};
+const nv = (route, params = {}) => SRC[route](params);
+const DB = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('nv-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('kv', mode); const out = fn(t.objectStore('kv')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
+  return {
+    get: k => tx('readonly', s => s.get(k)).catch(() => undefined),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => {}),
+    clear: () => tx('readwrite', s => s.clear()).catch(() => {}),
+    async prune(maxAge) { try { const db = await open(), t = db.transaction('kv', 'readwrite'), now = Date.now(); t.objectStore('kv').openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (now - (c.value.t || 0) > maxAge) c.delete(); c.continue(); } }; } catch {} },
+  };
+})();
+// 书籍信息（含全部目录）缓存 20 分钟；过期后先给旧的，同时后台刷新
+const bookCache = new Map();
+async function getBook(id, { fresh = false } = {}) {
+  const key = 'book:' + id, mem = bookCache.get(id);
+  if (mem && !fresh && Date.now() - mem.t < 6e4) return mem.d;
+  const hit = fresh ? null : await DB.get(key);
+  if (hit && Date.now() - hit.t < 20 * 60e3) { bookCache.set(id, hit); return hit.d; }
+  try { const d = await nv('book', { id }); const e = { t: Date.now(), d }; bookCache.set(id, e); DB.set(key, e); touch(id, { total: d.chapters.length }); return d; }
+  catch (e) { if (hit) return hit.d; throw e; }
+}
+async function getChap(id, c) {
+  const key = `chap:${id}:${c}`, hit = await DB.get(key);
+  if (hit) return hit.d;
+  const d = await nv('chap', { id, c }); DB.set(key, { t: Date.now(), d }); return d;
+}
+
+/* ============ 书架 / 阅读进度（localStorage） ============ */
+// books[id] = { id, title, author, cover, fav, ci(章节序号), cp(章内滚动比例), t(最近阅读), total(已知章节数) }
+const Books = {
+  all: store.get('books', {}),
+  save() { store.set('books', this.all); },
+  get(id) { return this.all[id]; },
+};
+function touch(id, patch) { const b = Books.all[id]; if (!b) return; Object.assign(b, patch); Books.save(); }
+function remember(meta, patch = {}) {
+  const b = Books.all[meta.id] || (Books.all[meta.id] = { id: meta.id, ci: 0, cp: 0, fav: false, t: Date.now() });
+  Object.assign(b, { title: meta.title || b.title, author: meta.author || b.author, cover: meta.cover || b.cover }, patch);
+  const ks = Object.keys(Books.all);
+  if (ks.length > 120) ks.filter(k => !Books.all[k].fav).sort((a, c) => Books.all[a].t - Books.all[c].t).slice(0, ks.length - 120).forEach(k => delete Books.all[k]);
+  Books.save(); return b;
+}
+const unread = b => b.total ? Math.max(0, b.total - 1 - (b.ci || 0)) : 0;
+
+/* ============ 通用部件 ============ */
+const coverHtml = (b) => `<div class="cv"><div class="ph">${esc((b.title || '').slice(0, 10))}</div><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(b.cover)}" onload="this.classList.add('ok')" onerror="this.remove()"></div>`;
+const topbar = (title, back = true, extra = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
+const TABS = [
+  ['#/', '书架', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h12"/></svg>'],
+  ['#/s', '搜索', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'],
+  ['#/me', '我的', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'],
+];
+function tabbar(cur) { return `<nav class="tabs">${TABS.map(([h, n, i]) => `<a href="${h}" class="${h === cur ? 'on' : ''}">${i}<span>${n}</span></a>`).join('')}</nav>`; }
+function openSheet(title, bodyHtml, init) {
+  const sh = document.createElement('div'); sh.className = 'sheet';
+  sh.innerHTML = `<div class="pn"><div class="hd"><b>${esc(title)}</b><button class="ib" data-x>✕</button></div><div class="bd">${bodyHtml}</div></div>`;
+  document.body.appendChild(sh);
+  const close = () => sh.remove();
+  sh.onclick = e => { if (e.target === sh || e.target.closest('[data-x]')) close(); };
+  init && init(sh, close); return { sh, close };
+}
+// 目录面板：当前章节高亮并滚到可见处；支持正序/倒序
+function openToc(book, curIdx, onPick) {
+  let rev = false;
+  const { sh, close } = openSheet(`目录（共 ${book.chapters.length} 章）`, '<div class="toc"></div>', sh => {
+    const hd = $('.hd', sh), tg = document.createElement('button'); tg.className = 'chip'; tg.textContent = '倒序'; hd.insertBefore(tg, hd.lastElementChild);
+    const draw = () => {
+      const idx = book.chapters.map((_, i) => i); if (rev) idx.reverse();
+      $('.toc', sh).innerHTML = idx.map(i => `<button data-i="${i}" class="${i === curIdx ? 'cur' : i < curIdx ? 'read' : ''}">${esc(book.chapters[i].t)}</button>`).join('');
+      const cur = $('.cur', sh); if (cur) $('.bd', sh).scrollTop = cur.offsetTop - $('.bd', sh).clientHeight / 2;
+    };
+    tg.onclick = () => { rev = !rev; tg.textContent = rev ? '正序' : '倒序'; draw(); };
+    draw();
+  });
+  sh.addEventListener('click', e => { const b = e.target.closest('.toc button'); if (b) { close(); onPick(+b.dataset.i); } });
+}
+
+/* ============ 路由 ============ */
+const app = $('#app');
+let cleanup = null;
+function render() {
+  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  const h = location.hash || '#/', p = h.slice(2).split('/'), seg = decodeURIComponent;
+  const el = document.createElement('div'); el.className = 'view';
+  app.replaceChildren(el);
+  const done = (fn) => { cleanup = fn || null; };
+  if (p[0] === 'b') BookView(el, seg(p[1]), done);
+  else if (p[0] === 'r') ReadView(el, seg(p[1]), p[2] ? seg(p[2]) : '', done);
+  else if (p[0] === 's') SearchView(el, seg(p[1] || ''), p[2] === 'author' ? 'author' : 'name');
+  else if (p[0] === 'me') MeView(el);
+  else HomeView(el);
+  window.scrollTo(0, 0);
+}
+addEventListener('hashchange', render);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-back]'); if (b) { e.preventDefault(); if (history.length > 1) history.back(); else location.hash = '#/'; }
+});
+
+/* ============ 书架 ============ */
+function HomeView(el) {
+  el.classList.add('tabv');
+  const all = Object.values(Books.all), fav = all.filter(b => b.fav).sort((a, c) => c.t - a.t), rec = all.filter(b => !b.fav).sort((a, c) => c.t - a.t).slice(0, 9);
+  const card = b => `<a class="bk" href="#/b/${esc(b.id)}">${unread(b) ? `<span class="badge">${unread(b) > 99 ? '99+' : unread(b)}</span>` : ''}${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${b.ci || b.cp ? '读到 ' + ((b.ci || 0) + 1) + (b.total ? '/' + b.total : '') + ' 章' : '未读'}</div></a>`;
+  el.innerHTML = `${topbar('书架', false, '<button class="chip" id="rf">检查更新</button>')}
+    ${fav.length ? `<div class="shelf" id="sh">${fav.map(card).join('')}</div>` : `<div class="empty">书架还是空的<br>去「搜索」找一本书，点「加入书架」<br><a class="btn pri" style="display:inline-block;margin-top:16px" href="#/s">去搜索</a></div>`}
+    ${rec.length ? `<div class="sec">最近阅读 <small id="cr">清空</small></div><div class="shelf">${rec.map(card).join('')}</div>` : ''}
+    ${tabbar('#/')}`;
+  const refresh = async (manual) => {
+    const targets = fav.filter(b => manual || !b.chk || Date.now() - b.chk > 30 * 60e3);
+    if (!targets.length) { if (manual) toast('书架里没有书'); return; }
+    let n = 0, q = [...targets];
+    await Promise.all([0, 1].map(async () => { for (let b; (b = q.shift());) { try { const d = await getBook(b.id, { fresh: true }); touch(b.id, { chk: Date.now() }); n++; } catch (e) { if (manual && e.code === 'proxy') { toast(e.message, 4500); q = []; } } } }));
+    if (el.isConnected && (n || manual)) { const keep = el.scrollTop; HomeView.call(null, el); el.scrollTop = keep; if (manual) toast('已检查 ' + n + ' 本'); }
+  };
+  $('#rf', el).onclick = () => refresh(true);
+  const cr = $('#cr', el); if (cr) cr.onclick = () => { if (confirm('清空「最近阅读」？（书架里的书不受影响）')) { Object.values(Books.all).filter(b => !b.fav).forEach(b => delete Books.all[b.id]); Books.save(); render(); } };
+  if (fav.length) setTimeout(() => el.isConnected && refresh(false), 400);
+}
+
+/* ============ 搜索 ============ */
+function SearchView(el, q, by) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('搜索', false)}
+    <form class="sbox" id="f"><input id="q" type="search" enterkeyhint="search" placeholder="书名或作者" value="${esc(q)}" autocomplete="off"><button class="btn pri">搜索</button></form>
+    <div class="seg"><button class="chip${by === 'name' ? ' on' : ''}" data-by="name">按书名</button><button class="chip${by === 'author' ? ' on' : ''}" data-by="author">按作者</button></div>
+    <div id="res">${q ? '<div class="spin"></div>' : '<div class="empty">输入书名或作者名搜索<br><small class="hint">书源：飘天文学</small></div>'}</div>${tabbar('#/s')}`;
+  let curBy = by;
+  const go = () => { const v = $('#q', el).value.trim(); if (v) location.hash = `#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`; };
+  $('#f', el).onsubmit = e => { e.preventDefault(); go(); };
+  el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { curBy = b.dataset.by; el.querySelectorAll('[data-by]').forEach(x => x.classList.toggle('on', x === b)); if ($('#q', el).value.trim()) go(); });
+  if (!q) return;
+  nv('search', { q, by: by === 'author' ? 'author' : 'name' }).then(d => {
+    const box = $('#res', el); if (!box) return;
+    box.innerHTML = d.list.length ? d.list.map(b => `<a class="li" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)} · ${esc(b.status || '')} ${b.words ? '· ' + esc(b.words) : ''}</div>${b.latest ? `<div class="m">最新：<em>${esc(b.latest)}</em></div>` : ''}<div class="m">更新 ${esc(b.updated || '')}</div></div></a>`).join('') : '<div class="empty">没有找到<br><small class="hint">换个关键词，或试试按作者搜索</small></div>';
+  }).catch(e => { const box = $('#res', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="render()">重试</button></div>`; });
+}
+
+/* ============ 书籍详情 ============ */
+function BookView(el, id, done) {
+  el.innerHTML = `${topbar('详情')}<div id="body"><div class="spin"></div></div>`;
+  let alive = true; done(() => { alive = false; });
+  const draw = (d, stale) => {
+    if (!alive || !$('#body', el)) return;
+    const b = Books.get(id), ci = b?.ci || 0, n = d.chapters.length, started = b && (b.ci || b.cp);
+    const readIdx = started ? Math.min(ci, n - 1) : 0;
+    $('#body', el).innerHTML = `<div class="dh">${coverHtml(d)}<div style="min-width:0"><h2>${esc(d.title)}</h2><div class="m">${esc(d.author)}<br>${esc(d.type)} · ${esc(d.status)}<br>${esc(d.words)}<br>更新 ${esc(d.updated)}</div></div></div>
+      <div class="acts"><button class="btn pri" id="go">${started ? '继续阅读 · 第 ' + (readIdx + 1) + ' 章' : '开始阅读'}</button><button class="btn" id="fv">${b?.fav ? '✓ 已在书架' : '＋ 加入书架'}</button></div>
+      <div class="intro cl" id="in">${esc(d.intro)}</div><div class="more" id="mr">展开简介</div>
+      <div class="sec">目录 <small id="all">全部 ${n} 章 ›</small></div>
+      <div class="cl-row"><span class="hint">最新章节</span></div>
+      <div class="eps">${d.chapters.slice(-8).reverse().map((c, i) => { const ix = n - 1 - i; return `<button class="ep${ix === readIdx && started ? ' cur' : ix < readIdx ? ' read' : ''}" data-i="${ix}">${esc(c.t)}</button>`; }).join('')}</div>`;
+    const read = i => { remember(d, { t: Date.now(), ci: i, cp: 0, total: n }); location.hash = `#/r/${encodeURIComponent(id)}/${d.chapters[i].c}`; };
+    $('#go', el).onclick = () => { if (!n) return toast('这本书还没有章节'); started ? (remember(d, { t: Date.now(), total: n }), location.hash = `#/r/${encodeURIComponent(id)}/${d.chapters[readIdx].c}`) : read(0); };
+    $('#fv', el).onclick = () => { const cur = Books.get(id); const nf = !(cur && cur.fav); remember(d, { fav: nf, total: n }); $('#fv', el).textContent = nf ? '✓ 已在书架' : '＋ 加入书架'; toast(nf ? '已加入书架' : '已移出书架'); };
+    $('#mr', el).onclick = () => { const x = $('#in', el); x.classList.toggle('cl'); $('#mr', el).textContent = x.classList.contains('cl') ? '展开简介' : '收起简介'; };
+    $('#all', el).onclick = () => openToc(d, Books.get(id)?.ci ?? -1, i => read(i));
+    el.querySelectorAll('.ep').forEach(x => x.onclick = () => read(+x.dataset.i));
+    if (stale) toast('目录可能不是最新的，已在后台刷新');
+  };
+  getBook(id).then(d => draw(d)).catch(e => { if (alive) $('#body', el).innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="render()">重试</button></div>`; });
+}
+
+/* ============ 阅读器 ============ */
+function ReadView(el, id, cid, done) {
+  el.remove(); const rd = document.createElement('div'); app.appendChild(rd);
+  const theme = () => `rd t-${S.theme}${S.serif ? ' serif' : ''}`;
+  rd.className = theme();
+  rd.innerHTML = `<div class="sc" id="sc"><article id="art"><div class="spin"></div></article></div>
+    <div class="pg" id="pg"></div>
+    <div class="bar top"><button class="ib" data-back>‹</button><b id="tt"></b></div>
+    <div class="bar bot"><button id="pv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>上一章</button>
+      <button id="tc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>目录</button>
+      <button id="st"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19l5-14 5 14M6 14h6M17 9h3M18.5 9v10"/></svg>设置</button>
+      <button id="nx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>下一章</button></div>`;
+  const sc = $('#sc', rd), art = $('#art', rd);
+  let book = null, idx = 0, alive = true, tok = 0, saveT = 0, wl = null;
+  const apply = () => { rd.className = theme() + (rd.classList.contains('menu') ? ' menu' : ''); rd.style.setProperty('--fs', S.fs + 'px'); rd.style.setProperty('--lh', S.lh); rd.style.setProperty('--pad', S.pad + 'px'); };
+  apply();
+  const lockWake = async () => { try { if (S.wake && 'wakeLock' in navigator) wl = await navigator.wakeLock.request('screen'); } catch {} };
+  lockWake();
+  const onVis = () => { if (!document.hidden) lockWake(); };
+  document.addEventListener('visibilitychange', onVis);
+  done(() => { alive = false; clearTimeout(saveT); saveProg(); document.removeEventListener('visibilitychange', onVis); try { wl && wl.release(); } catch {} rd.remove(); });
+
+  const ratio = () => { const m = sc.scrollHeight - sc.clientHeight; return m > 0 ? Math.min(1, sc.scrollTop / m) : 0; };
+  const saveProg = () => { if (book && Books.get(id)) touch(id, { ci: idx, cp: +ratio().toFixed(4), t: Date.now(), total: book.chapters.length }); };
+  sc.addEventListener('scroll', () => { clearTimeout(saveT); saveT = setTimeout(saveProg, 500); $('#pg', rd).textContent = Math.round(ratio() * 100) + '%'; }, { passive: true });
+
+  async function show(i, pos) {
+    const my = ++tok, c = book.chapters[i]; idx = i;
+    history.replaceState(null, '', `#/r/${encodeURIComponent(id)}/${c.c}`);
+    $('#tt', rd).textContent = c.t; $('#pv', rd).disabled = i <= 0; $('#nx', rd).disabled = i >= book.chapters.length - 1;
+    art.innerHTML = '<div class="spin"></div>';
+    remember(book, { ci: i, cp: pos || 0, t: Date.now(), total: book.chapters.length });
+    let d;
+    try { d = await getChap(id, c.c); } catch (e) { if (my !== tok || !alive) return; art.innerHTML = `<div class="end"><div class="hint" style="padding:30px 0">${esc(e.message)}</div><button class="btn pri" id="rt">重试</button></div>`; $('#rt', rd).onclick = () => show(i, pos); return; }
+    if (my !== tok || !alive) return;
+    const last = i >= book.chapters.length - 1;
+    art.innerHTML = `<h2>${esc(d.title || c.t)}</h2>${d.paras.map(p => `<p>${esc(p)}</p>`).join('')}
+      <div class="end">${last ? '<div class="hint" style="padding:6px 0 18px">已经是最新一章了</div>' : '<button class="btn pri" id="en">下一章</button>'}${i > 0 ? '<button class="btn" id="ep">上一章</button>' : ''}<div class="hint">第 ${i + 1} / ${book.chapters.length} 章</div></div>`;
+    sc.scrollTop = pos ? pos * (sc.scrollHeight - sc.clientHeight) : 0;
+    const en = $('#en', rd); if (en) en.onclick = () => go(1); const ep = $('#ep', rd); if (ep) ep.onclick = () => go(-1);
+    $('#pg', rd).textContent = Math.round(ratio() * 100) + '%';
+    for (const k of [1, 2]) if (book.chapters[i + k]) getChap(id, book.chapters[i + k].c).catch(() => {});   // 预载后两章
+  }
+  const go = d => { const n = idx + d; if (n < 0 || n >= book.chapters.length) return; show(n, 0); sc.scrollTop = 0; };
+  $('#pv', rd).onclick = () => go(-1); $('#nx', rd).onclick = () => go(1);
+  $('#tc', rd).onclick = () => openToc(book, idx, i => show(i, 0));
+  $('#st', rd).onclick = () => { rd.classList.remove('menu'); openReaderSettings(apply); };
+
+  // 点击：中间呼出菜单；上/下三分之一翻页（可在设置里改成"只呼出菜单"）
+  sc.addEventListener('click', e => {
+    if (e.target.closest('button,a')) return;
+    if (rd.classList.contains('menu')) { rd.classList.remove('menu'); return; }
+    const y = e.clientY / innerHeight;
+    if (S.tap === 'zone' && (y < .3 || y > .7)) {
+      const step = sc.clientHeight - 70;
+      if (y > .7 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) { if (idx < book.chapters.length - 1) go(1); else toast('已经是最新一章了'); return; }
+      if (y < .3 && sc.scrollTop <= 2) { if (idx > 0) go(-1); return; }
+      sc.scrollBy({ top: y > .7 ? step : -step, behavior: 'smooth' });
+    } else rd.classList.add('menu');
+  });
+
+  getBook(id).then(d => {
+    if (!alive) return; book = d;
+    let i = d.chapters.findIndex(c => c.c === cid);
+    if (i < 0) i = Math.min(Books.get(id)?.ci || 0, d.chapters.length - 1);
+    if (i < 0) { art.innerHTML = '<div class="end"><div class="hint">这本书还没有章节</div></div>'; return; }
+    const b = Books.get(id), pos = b && b.ci === i ? b.cp || 0 : 0;
+    remember(d, { total: d.chapters.length });
+    show(i, pos);
+  }).catch(e => { if (alive) art.innerHTML = `<div class="end"><div class="hint" style="padding:30px 0">${esc(e.message)}</div><button class="btn pri" onclick="render()">重试</button></div>`; });
+}
+function openReaderSettings(apply) {
+  const opts = (key, list) => list.map(([v, n]) => `<button data-k="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${n}</button>`).join('');
+  const THEMES = [['night', '#0f1315'], ['black', '#000'], ['sepia', '#f2e6cb'], ['day', '#fafafa'], ['green', '#cfe6d2']];
+  const html = () => `<div class="row"><span>字号</span><input type="range" min="14" max="30" step="1" value="${S.fs}" data-r="fs"><b style="width:30px;text-align:right">${S.fs}</b></div>
+    <div class="row"><span>行距</span><input type="range" min="1.4" max="2.6" step="0.1" value="${S.lh}" data-r="lh"><b style="width:30px;text-align:right">${S.lh}</b></div>
+    <div class="row"><span>边距</span><input type="range" min="8" max="44" step="2" value="${S.pad}" data-r="pad"><b style="width:30px;text-align:right">${S.pad}</b></div>
+    <div class="row"><span>背景</span><div class="opts">${THEMES.map(([k, c]) => `<button class="sw${S.theme === k ? ' on' : ''}" data-k="theme" data-v="${k}" style="background:${c}"></button>`).join('')}</div></div>
+    <div class="row"><span>字体</span><div class="opts">${opts('serif', [[false, '黑体'], [true, '宋体']])}</div></div>
+    <div class="row"><span>点击</span><div class="opts">${opts('tap', [['zone', '上下翻页'], ['menu', '只呼出菜单']])}</div></div>
+    <div class="row"><span>常亮</span><div class="opts">${opts('wake', [[true, '阅读时不熄屏'], [false, '跟随系统']])}</div></div>`;
+  openSheet('阅读设置', html(), sh => {
+    const bd = $('.bd', sh);
+    const redraw = () => { bd.innerHTML = html(); };
+    bd.addEventListener('input', e => { const k = e.target.dataset.r; if (!k) return; S[k] = +e.target.value; store.set(k, S[k]); e.target.nextElementSibling.textContent = S[k]; apply(); });
+    bd.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : v; S[k] = v; store.set(k, v); redraw(); apply(); });
+  });
+}
+
+/* ============ 我的 ============ */
+function MeView(el) {
+  el.classList.add('tabv');
+  const cnt = Object.keys(Books.all).length;
+  el.innerHTML = `${topbar('我的', false)}
+    <div class="sec">设置</div>
+    <div class="set"><label>代理地址<input class="input" id="px" placeholder="${esc(DEFAULT_PROXY)}" value="${esc(S.proxy)}"></label>
+      <label>阅读时保持亮屏<select id="wk"><option value="1">开</option><option value="0">关</option></select></label></div>
+    <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
+    <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>
+    <p class="hint" style="padding:0 20px 8px">书源是飘天文学（piaotia.com）。页面是 GBK 编码、浏览器不能直接读取，所以经过和漫画 App 共用的 Cloudflare Worker（项目里的 <b>pica-reader/worker.js</b>）里的通用代理 <b>/_p</b> 抓取，解析在本页完成；以后换书源只改本应用，不用再动 Worker。Worker 只需要部署一次最新版。</p>
+    <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')}</p>${tabbar('#/me')}`;
+  $('#wk', el).value = S.wake ? '1' : '0';
+  $('#wk', el).onchange = e => { S.wake = e.target.value === '1'; store.set('wake', S.wake); };
+  $('#px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
+  $('#ck', el).onclick = async () => {
+    const s = $('#cs', el); s.textContent = '检测中…';
+    try { await nv('search', { q: '牧神记' }); s.textContent = '✅ 代理可用，书源可以访问'; } catch (e) { s.textContent = (e.code === 'proxy' ? '❌ ' : '⚠️ ') + e.message; }
+  };
+  $('#cc', el).onclick = async () => { await DB.clear(); bookCache.clear(); toast('已清除缓存'); };
+}
+
+/* ============ 启动 / 自动更新 ============ */
+DB.prune(30 * 864e5);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let lastChk = 0, updating = false;
+async function checkUpdate(force) {
+  if (updating || !navigator.onLine || (!force && Date.now() - lastChk < 60e3)) return;
+  lastChk = Date.now();
+  try {
+    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).v;
+    if (!(v > APP_VER) || sessionStorage.getItem('upd') === String(v)) return;
+    sessionStorage.setItem('upd', String(v)); updating = true;
+    toast(`发现新版本 v${v}，正在更新…`, 4000);
+    await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update();
+    location.reload();
+  } catch {}
+}
+checkUpdate(true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+// 回到上次读的书：只在"从主屏幕冷启动、没有指定页面"时触发
+(() => {
+  if (location.hash && location.hash !== '#/') return;
+  const last = Object.values(Books.all).filter(b => b.t).sort((a, c) => c.t - a.t)[0];
+  if (last && navigator.standalone && !sessionStorage.getItem('resumed') && Date.now() - last.t < 12 * 3600e3 && (last.ci || last.cp)) {
+    sessionStorage.setItem('resumed', '1'); history.replaceState(null, '', '#/'); location.hash = `#/r/${encodeURIComponent(last.id)}`;
+  }
+})();
+render();
+</script>
+</body>
+</html>
