@@ -53,6 +53,7 @@ a{color:inherit;text-decoration:none}
 .chips::-webkit-scrollbar{display:none}
 .chips.wrap{flex-wrap:wrap}
 .chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.tro{font-size:11px;opacity:.6;margin:2px 0 4px;word-break:break-all}
 .chip.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:600}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 14px}
 @media(min-width:600px){.cats{grid-template-columns:repeat(8,1fr)}}
@@ -216,7 +217,7 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 24;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 25;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -446,6 +447,81 @@ function cardHtml(c) {
     <div class="cv">${imgTag(thumbUrl(c.thumb))}<div class="pop">${popHtml(c.totalViews ?? c.viewsCount, c.totalLikes ?? c.likesCount)}</div></div>
     <div class="ct">${esc(c.title)}</div><div class="cs">${esc(meta)}</div></a>`;
 }
+/* ============ 标题翻译（批量请求 + 本地缓存） ============ */
+// 只翻译卡片/列表/详情/历史里的作品标题，不碰评论和正文；一屏的标题合并成一次请求。
+const TR = {
+  on: store.get('tr', false), cache: store.get('trc2', {}), pend: new Set(), busy: false, off: 0, warned: false, t1: 0, t2: 0, st: '还没有请求过',
+  SEL: '.card .ct, .ri b, .dinfo h2, .row .t b',
+  need: s => /[\u3040-\u30ff\uac00-\ud7af]/.test(s) || (!/[\u4e00-\u9fff]/.test(s) && /[A-Za-z]{3}/.test(s)),   // 含假名/韩文，或纯英文才翻
+  // 标题常见格式：[社团 (作者)] 作品名 [汉化组] [其他标签]；只翻译中间的作品名，前后的方括号标签原样保留
+  split(o) {
+    const TAG = String.raw`(?:\s*(?:\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）))*`;
+    const m = o.match(new RegExp('^(' + TAG + ')\\s*([\\s\\S]*?)\\s*(' + TAG + ')$'));
+    return m ? [m[1], m[2].trim(), m[3]] : ['', o, ''];
+  },
+  apply(el, o, t) {
+    el.dataset.o = o; el.textContent = t; el.title = o;
+    if (el.matches('.dinfo h2') && !el.nextElementSibling?.classList.contains('tro')) el.insertAdjacentHTML('afterend', `<div class="tro">${esc(o)}</div>`);
+  },
+  scan() {
+    if (!this.on) return;
+    let added = false;
+    document.querySelectorAll(this.SEL).forEach(el => {
+      if (el.dataset.o) return;
+      const o = el.textContent.trim();
+      if (!o) return;
+      const [lead, core, trail] = this.split(o);
+      if (!core || !this.need(core)) return;
+      if (this.cache[core]) this.apply(el, o, (lead ? lead.trim() + ' ' : '') + this.cache[core] + (trail ? ' ' + trail.trim() : ''));
+      else if (!this.pend.has(core)) { this.pend.add(core); added = true; }
+    });
+    if (added || this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 500); }
+  },
+  restore() {
+    document.querySelectorAll('[data-o]').forEach(el => { el.textContent = el.dataset.o; el.removeAttribute('title'); delete el.dataset.o; });
+    document.querySelectorAll('.tro').forEach(x => x.remove());
+  },
+  btn() { return `<button class="chip trb${this.on ? ' on' : ''}">译 ${this.on ? '开' : '关'}</button>`; },   // 顶栏上的快速开关
+  paint() { document.querySelectorAll('.trb').forEach(b => { b.classList.toggle('on', this.on); b.textContent = '译 ' + (this.on ? '开' : '关'); }); const sel = document.getElementById('s-tr'); if (sel) sel.value = this.on ? '1' : '0'; },
+  set(on) { this.on = on; store.set('tr', on); this.paint(); on ? this.scan() : this.restore(); },
+  async flush() {
+    if (this.busy || !this.pend.size) return;
+    if (Date.now() < this.off) { this.t2 = setTimeout(() => this.flush(), this.off - Date.now() + 100); return; }
+    this.busy = true;
+    // 按语言分批：同一批只放同一种语言，避免整批被判成一种语言而翻错（日/韩/英各一次请求）
+    const lang = t => /[\u3040-\u30ff]/.test(t) ? 'ja' : /[\uac00-\ud7af]/.test(t) ? 'ko' : 'en';
+    const batch = []; let len = 0, sl = '';
+    for (const t of this.pend) {
+      if (!sl) sl = lang(t);
+      if (lang(t) !== sl) continue;
+      if (batch.length >= 30 || len + t.length > 2500) break; batch.push(t); len += t.length + 1;
+    }
+    try {
+      const r = await fetch('https://translate.googleapis.com/translate_a/single', { method: 'POST', signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams({ client: 'gtx', sl, tl: 'zh-CN', dt: 't', q: batch.join('\n') }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      const out = (d[0] || []).map(seg => seg[0] || '').join('').split('\n').map(x => x.trim());   // 译文按换行一一对应
+      if (out.length !== batch.length) throw new Error('翻译结果条数对不上');
+      batch.forEach((t, i) => { this.cache[t] = out[i] || t; this.pend.delete(t); });
+      const ks = Object.keys(this.cache); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete this.cache[k]);
+      store.set('trc2', this.cache); this.warned = false; this.st = `成功：最近一次一次性翻译了 ${batch.length} 个标题`;
+      this.scan();
+    } catch (e) {
+      this.off = Date.now() + 5 * 60e3;   // 被限流/失败：5 分钟后再试，期间显示原文
+      this.st = '失败：' + (/^HTTP 429/.test(e.message) ? '被 Google 限流（429），稍后自动重试' : e.name === 'TypeError' ? '请求被拦截（网络不通，或接口不允许网页跨域调用）' : e.message);
+      if (!this.warned) { this.warned = true; toast('标题翻译暂时不可用，稍后自动重试'); }
+    }
+    this.busy = false;
+    if (this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 800); }
+  },
+  start() {
+    document.addEventListener('click', e => { if (e.target.closest('.trb')) { e.preventDefault(); this.set(!this.on); } });
+    new MutationObserver(() => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.scan(), 150); }).observe(document.getElementById('app'), { childList: true, subtree: true });
+    this.scan();
+  },
+};
+
 const topbar = (title, withBack = true, extra = '') =>
   `<div class="top">${withBack ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 document.addEventListener('click', e => { if (e.target.closest('[data-back]')) back(); });
@@ -681,7 +757,7 @@ async function pingLine(name) {
 function msClass(v) { return typeof v !== 'number' ? 'r' : v < 400 ? 'g' : v < 1000 ? 'y' : 'r'; }
 function HomeView(el) {
   el.classList.add('tabv');
-  el.innerHTML = `${topbar('发现', false)}
+  el.innerHTML = `${topbar('发现', false, TR.btn())}
     <div class="sec">分类</div><div class="cats" id="cats"><div class="spin" style="grid-column:1/-1"></div></div>
     <div class="sec">排行榜 <small><a href="#/rank" data-go="#/rank" style="color:var(--accent2)">查看全部 ›</a></small></div>
     <div class="chips" id="lbtabs"><button class="chip on" data-tt="H24">24小时</button><button class="chip" data-tt="D7">7天</button><button class="chip" data-tt="D30">30天</button></div>
@@ -736,7 +812,7 @@ function rankRow(c, i) {
 function RankView(el, q) {
   el.classList.add('tabv');
   let cur = RANKS.find(r => r[0] === q.get('tt')) || RANKS[0], grid = null, gen = 0;
-  el.innerHTML = `${topbar('排行榜', false)}
+  el.innerHTML = `${topbar('排行榜', false, TR.btn())}
     <div class="chips" id="rtabs" style="margin-bottom:6px">${RANKS.map(r => `<button class="chip${r === cur ? ' on' : ''}" data-r="${r[0]}">${r[1]}</button>`).join('')}</div>
     <div id="rl" class="rlist"></div>`;
   const box = $('#rl', el);
@@ -803,7 +879,7 @@ function ListView(el, q) {
 function SearchView(el) {
   el.classList.add('tabv');
   const hist = () => store.get('shist', []);
-  el.innerHTML = `${topbar('搜索', false)}
+  el.innerHTML = `${topbar('搜索', false, TR.btn())}
     <form class="sbar" id="sf"><input class="input" id="q" type="search" placeholder="书名 / 作者 / 标签" enterkeyhint="search"><button class="btn pri" type="submit">搜索</button></form>
     <div id="pre"><div class="sec">最近搜索 <small id="clr" style="cursor:pointer">清除</small></div><div class="chips wrap" id="sh"></div>
     <div class="sec">热门关键词</div><div class="chips wrap" id="hot"></div></div>
@@ -840,7 +916,7 @@ function SearchView(el) {
 /* ============ 收藏 ============ */
 function FavView(el) {
   el.classList.add('tabv');
-  el.innerHTML = `${topbar('我的收藏', false)}<div id="gl"></div>`;
+  el.innerHTML = `${topbar('我的收藏', false, TR.btn())}<div id="gl"></div>`;
   const g = InfiniteGrid($('#gl', el), el, async p => pageOf(await api(`users/favourite?s=dd&page=${p}`), 'comics'), { emptyText: '还没有收藏，去详情页点「收藏」吧' });
   g.reset();
   window.addEventListener('favchange', () => g.reset());
@@ -1361,16 +1437,21 @@ function MeView(el) {
         <label>图片画质<select id="s-q"><option value="original">原图</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
         <label>分流线路<select id="s-ch"><option value="1">线路 1</option><option value="2">线路 2</option><option value="3">线路 3</option></select></label>
         <label>API 线路<select id="s-ln"><option value="official">官方（代理）</option><option value="mirror">镜像（第三方）</option></select></label>
+        <label>标题翻译<select id="s-tr"><option value="0">关</option><option value="1">开（日/韩/英→中文）</option></select></label>
+        <p class="hint" id="trs" style="padding:0 14px 8px"></p>
         <label>代理地址<input class="t" id="s-px" placeholder="留空直连" value="${esc(S.proxy)}"></label>
       </div>
       <p class="hint" style="padding:8px 28px">图片加载慢或失败时，切换「分流线路」。修改后重新进入漫画生效。线路速度可在首页测。</p>
       <div style="padding:6px 14px 10px"><button class="btn" id="lo" style="width:100%">退出登录</button></div>
       <div class="hint" style="padding:0 14px 20px;text-align:center;font-size:11px">${esc(viewInfo())}</div>`;
-    $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel; $('#s-ln', el).value = S.line;
+    $('#s-mode', el).value = S.mode; $('#s-q', el).value = S.quality; $('#s-ch', el).value = S.channel; $('#s-ln', el).value = S.line; $('#s-tr', el).value = TR.on ? '1' : '0';
     $('#s-mode', el).onchange = e => { S.mode = e.target.value; store.set('mode', S.mode); };
     $('#s-q', el).onchange = e => { S.quality = e.target.value; store.set('quality', S.quality); };
     $('#s-ch', el).onchange = e => { S.channel = e.target.value; store.set('channel', S.channel); catsCache = null; toast('已切换线路'); };
     $('#s-ln', el).onchange = e => { S.line = e.target.value; store.set('line2', S.line); catsCache = null; toast('已切换 API 线路'); };
+    const trs = () => { const x = $('#trs', el); if (x) x.textContent = TR.on ? '翻译状态：' + TR.st + `（已缓存 ${Object.keys(TR.cache).length} 个）` : ''; };
+    trs(); const trt = setInterval(() => { if (!el.isConnected) clearInterval(trt); else trs(); }, 1500);
+    $('#s-tr', el).onchange = e => { TR.set(e.target.value === '1'); trs(); };
     $('#s-px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
     $('#hc', el).onclick = () => { if (confirm('清空全部阅读历史？')) Hist.clear(); };
     $('#lo', el).onclick = () => {
@@ -1422,6 +1503,7 @@ async function checkUpdate(force) {
 }
 checkUpdate(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+TR.start();
 const _ry = restoreLast();
 render();
 if (_ry) restoreScroll(_ry);
