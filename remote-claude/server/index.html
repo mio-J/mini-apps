@@ -61,6 +61,9 @@ button:active{transform:scale(.94)}
 .row.u{background:#22222c;border-radius:8px;padding:8px 11px;margin:0 -2px 14px}
 .row.u .msg{white-space:pre-wrap;word-break:break-word;flex:1;min-width:0;line-height:1.5}
 .row.u .bul{color:var(--dim);font-weight:700}
+.row.u.qd{border:1px dashed #4a4a5c;background:#1b1b24}.row.u.qd .msg{opacity:.7}
+.qa{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--dim)}
+.qa button{height:28px;padding:0 12px;border-radius:14px;border:1px solid var(--ac);background:transparent;color:var(--ac);font-size:12.5px}.qa button:active{background:var(--ac);color:#fff}
 .row.a .msg{flex:1;min-width:0;word-break:break-word;line-height:1.6}
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
 .md p{margin:.55em 0}.md h1,.md h2,.md h3,.md h4{margin:.9em 0 .4em;line-height:1.3}.md h1{font-size:1.25em}.md h2{font-size:1.15em}.md h3,.md h4{font-size:1.05em}
@@ -290,7 +293,7 @@ function openSettings(){
 }
 
 /* ---- 聊天页：记录文字流式推送，网页自己排版 ---- */
-const KEYB=[['用量','/usage','usage'],['中断','Esc','esc'],['打断命令','Ctrl+C','ctrl-c'],['确认','回车','enter'],['↑','','up'],['↓','','down'],['←','','left'],['→','','right'],['切换模式','⇧Tab','shift-tab']];
+const KEYB=[['立即发送','排队消息','send-now'],['用量','/usage','usage'],['中断','Esc','esc'],['打断命令','Ctrl+C','ctrl-c'],['确认','回车','enter'],['↑','','up'],['↓','','down'],['←','','left'],['→','','right'],['切换模式','⇧Tab','shift-tab']];
 const keysHtml=()=>KEYB.map(([l,sub,k])=>`<button data-k="${k}">${l}${sub?`<small>${sub}</small>`:''}</button>`).join('');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function openUsage(pid){
@@ -319,7 +322,7 @@ async function openUsage(pid){
   while(live){await sleep(3000);if(!live)break;try{const r=await api('/api/screen?pid='+pid);render(r.lines)}catch{}}
 }
 function showChat(pid,name,dir='fwd'){
-  stop();cur=pid;let stuck=true,first=true,cards={},seen=new Set(),sug='',prm=null,resBuf={},oldest=0,done=true,loading=false,total=1;
+  stop();cur=pid;let stuck=true,first=true,cards={},seen=new Set(),sug='',prm=null,resBuf={},pq=[],oldest=0,done=true,loading=false,total=1;
   const el=go(`<div class="bar"><button class="ib" id="bk">‹ 返回</button><h1><span class="dot" id="sd"></span><span class="tt" id="tt" title="点一下跳到上一条我发的消息">${esc(name)}</span></h1><button class="ib ic" id="st" aria-label="设置"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column"><div class="chat" id="ch"><div class="zw" id="zw"><div class="inner" id="inn"><div class="top" id="tp"></div><div id="ms"></div><div class="typing" id="ty"><i></i><i></i><i></i>Claude 正在工作…</div></div></div></div><div class="sbar" id="sb"><i id="sbt"></i></div><button class="fab" id="dn">↓</button></div>
   <div class="dock"><div class="pc" id="pc"></div><div class="keys" id="ks">${keysHtml()}</div>
@@ -388,13 +391,19 @@ function showChat(pid,name,dir='fwd'){
   function add(it,fresh,parent){
     if(seen.has(it.u))return;seen.add(it.u);
     if(it.k==='res'){const c=cards[it.id];if(c)applyRes(c,it);else resBuf[it.id]=it;return}
+    // 忙的时候发出的消息：先显示成“排队中”，被接收后去掉标记；被取消就移除
+    const settle=(x,drop)=>{if(drop)x.el.remove();else{x.el.classList.remove('qd');const q=x.el.querySelector('.qa');if(q)q.remove()}};
+    if(it.k==='qdone'||it.k==='qdrop'){const i=pq.findIndex(x=>x.t===it.t);if(i>=0)settle(pq.splice(i,1)[0],it.k==='qdrop');return}
+    if(it.k==='u'&&!it.q){const i=pq.findIndex(x=>x.t===it.t);if(i>=0){settle(pq.splice(i,1)[0],false);return}}
     const d=document.createElement('div');
     if(it.k==='note'){d.className='note';d.textContent=it.t}
     else if(it.k==='tool'){d.className='row t run'+(fresh?' new':'');d._st={open:false,arg:it.arg||'',res:null};
       d.innerHTML=`<span class="bul">●</span><div class="tcx"><div class="th"><b>${esc(it.name)}</b><span class="ta"></span></div><div class="tb"></div></div>`;
       d.querySelector('.th').onclick=()=>{d._st.open=!d._st.open;drawTool(d)};drawTool(d);
       cards[it.id]=d;if(resBuf[it.id]){applyRes(d,resBuf[it.id]);delete resBuf[it.id]}}
-    else if(it.k==='u'){d.className='row u'+(fresh?' new':'');d.innerHTML=`<span class="bul">❯</span><div class="msg">${esc(it.t)}</div>`}
+    else if(it.k==='u'){const qd=it.q&&!parent;d.className='row u'+(fresh?' new':'')+(qd?' qd':'');
+      d.innerHTML=`<span class="bul">❯</span><div class="msg">${esc(it.t)}${qd?'<div class="qa"><span>排队中，Claude 下一步会看到</span><button>立即发送</button></div>':''}</div>`;
+      if(qd){pq.push({t:it.t,el:d});d.querySelector('.qa button').onclick=async e=>{e.stopPropagation();vib(8);try{await api('/api/key',{pid,key:'send-now'})}catch(x){toast(x.message)}}}}
     else{d.className='row a'+(fresh?' new':'');d.innerHTML=`<span class="bul">●</span><div class="msg md">${md(it.t)}</div>`}
     (parent||ms).appendChild(d);
   }
@@ -416,7 +425,7 @@ function showChat(pid,name,dir='fwd'){
   function connect(){
     if(cur!==pid)return;
     es=new EventSource('/api/chat/stream?pid='+pid);
-    es.addEventListener('reset',()=>{ms.innerHTML='';cards={};seen=new Set();resBuf={};first=true;oldest=0;done=true;tp.textContent=''});
+    es.addEventListener('reset',()=>{ms.innerHTML='';pq.length=0;cards={};seen=new Set();resBuf={};first=true;oldest=0;done=true;tp.textContent=''});
     es.addEventListener('items',e=>{const j=JSON.parse(e.data),wasFirst=first;
       j.items.forEach(it=>add(it,!wasFirst));
       if(wasFirst){oldest=j.before||0;done=j.done!==false;total=j.total||1;tp.textContent=done?'— 对话开头 —':'';first=false;stuck=true;requestAnimationFrame(()=>ch.scrollTop=ch.scrollHeight);

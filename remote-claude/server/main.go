@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -212,6 +211,9 @@ func sendText(pid uint32, text string) error {
 }
 
 func sendKey(pid uint32, name string) error {
+	if name == "send-now" { // Ctrl+Enter：把排队中的消息立即发出（终端用 CSI u 编码表示）
+		return sendText(pid, "\x1b[13;5u")
+	}
 	k, ok := keys[name]
 	if !ok {
 		return fmt.Errorf("未知按键")
@@ -314,21 +316,32 @@ func newWindow(cwd string) (*Session, error) {
 	if _, err := os.Stat(claudeEx); err != nil {
 		return nil, fmt.Errorf("找不到 claude.exe")
 	}
-	cmd := exec.Command(claudeEx)
-	cmd.Dir = cwd
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x10} // CREATE_NEW_CONSOLE：在电脑上开一个新窗口
-	if err := cmd.Start(); err != nil {
+	// 直接调用 CreateProcess：不带 STARTF_USESTDHANDLES，让 claude 使用新控制台自己的键盘/屏幕。
+	// （用 os/exec 会把空设备 NUL 接到它的标准输入上，claude 发现不是交互终端就会立刻退出。）
+	exe, _ := syscall.UTF16PtrFromString(claudeEx)
+	cmdline, _ := syscall.UTF16PtrFromString(`"` + claudeEx + `"`)
+	dir, _ := syscall.UTF16PtrFromString(cwd)
+	var si syscall.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi syscall.ProcessInformation
+	if err := syscall.CreateProcess(exe, cmdline, nil, nil, false, 0x10 /* CREATE_NEW_CONSOLE */, nil, dir, &si, &pi); err != nil {
 		return nil, err
 	}
+	syscall.CloseHandle(pi.Thread)
+	pid := pi.ProcessId
 	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }()
+	go func() {
+		syscall.WaitForSingleObject(pi.Process, syscall.INFINITE)
+		syscall.CloseHandle(pi.Process)
+		close(exited)
+	}()
 	for i := 0; i < 60; i++ {
 		select {
 		case <-exited:
 			return nil, fmt.Errorf("claude 启动后立刻退出了")
 		case <-time.After(500 * time.Millisecond):
 		}
-		if s := findSession(uint32(cmd.Process.Pid)); s != nil {
+		if s := findSession(pid); s != nil {
 			return s, nil
 		}
 	}
@@ -343,6 +356,7 @@ type Item struct {
 	Name string `json:"name,omitempty"`
 	Arg  string `json:"arg,omitempty"`
 	Err  bool   `json:"err,omitempty"`
+	Q    bool   `json:"q,omitempty"` // 排队中的消息：Claude 还在忙时发出，尚未被接收
 	U    string `json:"u"`
 	O    int64  `json:"o,omitempty"`
 }
@@ -366,6 +380,10 @@ type entry struct {
 	Message     struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
+	Operation string          `json:"operation"`
+	Reason    string          `json:"reason"`
+	Timestamp string          `json:"timestamp"`
+	Content   json.RawMessage `json:"content"` // queue-operation 的内容是字符串，其他类型的条目可能是别的形状，所以先不解码
 }
 
 var cmdName = regexp.MustCompile(`(?s)^\s*<command-name>(.*?)</command-name>`)
@@ -403,6 +421,26 @@ func parseEntry(line []byte) []Item {
 	}
 	var out []Item
 	switch e.Type {
+	case "queue-operation":
+		// 忙的时候发的消息：enqueue=入队，remove=被接收（absorbed_mid_turn）或被取消；dequeue 之后会出现一条普通用户消息
+		var txt string
+		json.Unmarshal(e.Content, &txt)
+		txt = strings.TrimSpace(txt)
+		if txt == "" || strings.HasPrefix(txt, "<") {
+			return nil
+		}
+		id := fmt.Sprintf("q:%s:%s", e.Operation, e.Timestamp)
+		switch e.Operation {
+		case "enqueue":
+			return []Item{{K: "u", T: txt, Q: true, U: id}}
+		case "remove":
+			k := "qdrop"
+			if e.Reason == "absorbed_mid_turn" {
+				k = "qdone"
+			}
+			return []Item{{K: k, T: txt, U: id}}
+		}
+		return nil
 	case "user":
 		for _, b := range blocks(e.Message.Content) {
 			switch b.Type {
@@ -526,6 +564,7 @@ func tailItems(path string, end int64, n int) ([]Item, int64, bool, int64) {
 			break
 		}
 	}
+	items = dedupeQueued(items)
 	reached := true
 	if broke {
 		reached = false
@@ -664,7 +703,7 @@ func parseSuggest(sc *screen) string {
 		return ""
 	}
 	txt := strings.TrimSpace(string(utf16.Decode(units[idx:])))
-	if txt == "" || strings.HasPrefix(txt, `Try "`) || strings.HasPrefix(txt, "[Image") {
+	if txt == "" || strings.HasPrefix(txt, `Try "`) || strings.HasPrefix(txt, "[Image") || strings.HasPrefix(txt, "Press ") { // "Press up to edit queued messages" 等系统提示不是建议
 		return ""
 	}
 	return clip(txt, 400)
@@ -958,7 +997,7 @@ func serve() {
 			return
 		}
 		name, _ := d["key"].(string)
-		if _, ok := keys[name]; !ok {
+		if _, ok := keys[name]; !ok && name != "send-now" {
 			fail(w, 400, "未知按键")
 			return
 		}
@@ -1033,4 +1072,26 @@ func main() {
 		}
 	}()
 	serve()
+}
+
+// dedupeQueued：一条“排队消息”如果在同一批记录里后面又出现了同文的普通用户消息（等这一轮结束后才被处理的那种），
+// 记录里就有两份——入队一份、正式一份。保留正式的，丢掉入队的，避免历史里显示两遍。
+func dedupeQueued(items []Item) []Item {
+	out := items[:0:0]
+	for i, it := range items {
+		if it.K == "u" && it.Q {
+			dup := false
+			for _, later := range items[i+1:] {
+				if later.K == "u" && !later.Q && later.T == it.T {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+		}
+		out = append(out, it)
+	}
+	return out
 }
