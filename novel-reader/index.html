@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 6;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 7;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -485,6 +485,8 @@ function render() {
 }
 addEventListener('hashchange', render);
 document.addEventListener('click', e => {
+  const t = e.target.closest('.tabs a');   // 底部标签：互相切换用 replace，不往历史里堆栈
+  if (t) { e.preventDefault(); const h = t.getAttribute('href'); if (h !== location.hash && !(h === '#/' && !location.hash)) location.replace(h); return; }
   const b = e.target.closest('[data-back]'); if (b) { e.preventDefault(); if (history.length > 1) history.back(); else location.hash = '#/'; }
 });
 
@@ -514,7 +516,7 @@ const RANKS = [['allvisit', '总榜'], ['monthvisit', '月榜'], ['weekvisit', '
 const CATS = [['c', '全部'], ['c1', '玄幻魔法'], ['c2', '武侠修真'], ['c3', '都市言情'], ['c4', '历史军事'], ['c5', '网游竞技'], ['c6', '科幻小说'], ['c7', '恐怖灵异'], ['c8', '同人漫画'], ['c9', '其他类型']];
 const QCATS = [['xuanhuan', '玄幻'], ['wuxia', '武侠'], ['dushi', '都市'], ['lishi', '历史'], ['wangyou', '网游'], ['kehuan', '科幻'], ['mm', '女生'], ['quanben', '全本']];
 const srcChips = cur => `<div class="chips" style="padding-bottom:10px">${Object.entries(SOURCES).map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-src="${k}">${n}</button>`).join('')}</div>`;
-function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); if (location.hash === '#/d') render(); else location.hash = '#/d'; }); }
+function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); if (location.hash === '#/d') render(); else location.replace('#/d'); }); }
 // 笔趣阁：首页推荐 / 分类 / 榜单（它的搜索有人机验证，所以只做浏览）
 function DiscoverQ(el, mode) {
   el.classList.add('tabv');
@@ -523,7 +525,7 @@ function DiscoverQ(el, mode) {
     <div class="chips" id="qk"><button class="chip${!cur ? ' on' : ''}" data-m="">推荐</button>${QCATS.map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-m="${k}">${n}</button>`).join('')}<button class="chip${cur === 'rank' ? ' on' : ''}" data-m="rank">榜单</button></div>
     <div id="qb"><div class="spin"></div></div>${tabbar('#/d')}`;
   bindSrc(el);
-  el.querySelectorAll('#qk .chip').forEach(b => b.onclick = () => { location.hash = '#/d/' + b.dataset.m; });
+  el.querySelectorAll('#qk .chip').forEach(b => b.onclick = () => { location.replace('#/d/' + b.dataset.m); });
   const card = b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`;
   const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span><div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)}</div></div></a>`;
   const load = cur === 'rank' ? () => nv('qrank') : cur ? () => nv('qcat', { slug: cur }) : () => nv('qhome');
@@ -593,7 +595,7 @@ function SearchView(el, q, by) {
     <div class="seg"><button class="chip${by === 'name' ? ' on' : ''}" data-by="name">按书名</button><button class="chip${by === 'author' ? ' on' : ''}" data-by="author">按作者</button></div>
     <div id="res">${q ? '<div class="spin"></div>' : '<div class="empty">输入书名或作者名搜索<br><small class="hint">当前书源：${esc(SOURCES[curSrc()])}（在「我的」里切换）</small></div>'}</div>${tabbar('#/s')}`;
   let curBy = by;
-  const go = () => { const v = $('#q', el).value.trim(); if (v) location.hash = `#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`; };
+  const go = () => { const v = $('#q', el).value.trim(); if (v) location.replace(`#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`); };
   $('#f', el).onsubmit = e => { e.preventDefault(); go(); };
   el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { curBy = b.dataset.by; el.querySelectorAll('[data-by]').forEach(x => x.classList.toggle('on', x === b)); if ($('#q', el).value.trim()) go(); });
   if (!q) return;
