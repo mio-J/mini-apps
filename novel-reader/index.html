@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 4;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 5;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -171,11 +171,12 @@ const proxyBase = () => (S.proxy || DEFAULT_PROXY).replace(/\/+$/, '');
 class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
 const NV = 'https://www.piaotia.com';
 // 大陆专用站点（笔趣阁）：经过放在大陆服务器上的 cnproxy 转发。地址和密钥由用户在「我的」里填写，不写进代码。
-const CN = { get url() { return String(store.get('cnurl', '')).trim().replace(/\/+$/, ''); }, get key() { return String(store.get('cnkey', '')).trim(); } };
-const cnUrl = (u, ref) => `${CN.url}/p?${new URLSearchParams({ url: u, k: CN.key, ...(ref && { ref }) })}`;
+const DEFAULT_CN = 'https://ecs-4q6r-0001.tail27485c.ts.net:8443';   // 只在 Tailscale 内网可达，没开 Tailscale 的人访问不到
+const CN = { get url() { return String(store.get('cnurl', DEFAULT_CN)).trim().replace(/\/+$/, ''); }, get key() { return String(store.get('cnkey', '')).trim(); } };
+const cnUrl = (u, ref) => `${CN.url}/p?${new URLSearchParams({ url: u, ...(CN.key && { k: CN.key }), ...(ref && { ref }) })}`;
 const cnImg = u => u && CN.url ? cnUrl(u, QH + '/') : '';   // 图片也只有大陆能取，同样走代理
 async function pxCn(url, { cs = 'utf-8', timeout = 25000 } = {}) {
-  if (!CN.url || !CN.key) throw new ApiError('还没设置笔趣阁代理：请到「我的」里填写代理地址和密钥', 'cfg');
+  if (!CN.url) throw new ApiError('还没设置笔趣阁代理地址：请到「我的」里填写', 'cfg');
   let r;
   try { r = await fetch(cnUrl(url, QH + '/'), { signal: AbortSignal.timeout(timeout) }); }
   catch (e) { throw new ApiError(e.name === 'TimeoutError' ? '代理超时：确认手机已开启 Tailscale' : '连不上大陆代理：确认手机已开启 Tailscale，地址是否正确', 'net'); }
@@ -786,7 +787,7 @@ function MeView(el) {
       <label>阅读时亮屏<select id="wk"><option value="1">一直常亮</option><option value="m8">8分钟后息屏</option><option value="0">跟随系统</option></select></label></div>
     <div class="sec">笔趣阁（需要大陆代理）</div>
     <div class="set"><label>代理地址<input class="input" id="cu" placeholder="https://…ts.net:8443" value="${esc(CN.url)}"></label>
-      <label>密钥<input class="input" id="ckey" type="password" placeholder="服务器上的访问密钥" value="${esc(CN.key)}"></label></div>
+      <label>密钥<input class="input" id="ckey" type="password" placeholder="没有密钥就留空" value="${esc(CN.key)}"></label></div>
     <div style="padding:10px 16px 0"><button class="btn" id="cck" style="width:100%">检测大陆代理</button><p class="hint" id="ccs" style="margin:10px 2px 0"></p></div>
     <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测飘天代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
     <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>

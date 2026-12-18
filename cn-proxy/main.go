@@ -1,6 +1,6 @@
 // cnproxy：跑在大陆服务器上的小型转发代理，给只对大陆开放的小说站用。
 //
-// 用法：cnproxy -listen <Tailscale 地址>:8791,127.0.0.1:8791 -key <密钥> -allow <域名1>,<域名2>
+// 用法：cnproxy -listen <Tailscale 地址>:8791,127.0.0.1:8791 -allow <域名1>,<域名2>
 //
 //	GET /p?url=<目标网址>&k=<密钥>[&ua=mobile|pc|<自定义UA>][&ref=<Referer>]
 //	GET /ping
@@ -51,8 +51,8 @@ func main() {
 	key := flag.String("key", os.Getenv("CNPROXY_KEY"), "访问密钥（也可用环境变量 CNPROXY_KEY）")
 	allow := flag.String("allow", "", "允许访问的域名（含子域名），逗号分隔")
 	flag.Parse()
-	if len(*key) < 12 {
-		log.Fatal("密钥太短（至少 12 位）")
+	if *key != "" && len(*key) < 12 {
+		log.Fatal("密钥太短（至少 12 位）；不需要密钥就留空（只在 Tailscale 内网里用时）")
 	}
 	hosts := strings.Split(strings.ToLower(*allow), ",")
 	allowed := func(h string) bool {
@@ -132,7 +132,7 @@ func main() {
 			return
 		}
 		q := r.URL.Query()
-		if subtle.ConstantTimeCompare([]byte(q.Get("k")), []byte(*key)) != 1 {
+		if *key != "" && subtle.ConstantTimeCompare([]byte(q.Get("k")), []byte(*key)) != 1 {
 			fail(403, "密钥不对")
 			return
 		}
