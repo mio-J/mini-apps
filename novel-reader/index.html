@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 5;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 6;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -296,10 +296,90 @@ const QQ = {
     return { title: plain((html.match(/<h1>([^<]*)<\/h1>/) || [])[1] || ''), paras };
   },
 };
-const isQ = id => /^q/.test(String(id));
+// ---- 维基文库（公版经典名著；官方 MediaWiki 接口，海外直连、允许跨域，不需要代理）----
+const WSA = 'https://zh.wikisource.org/w/api.php';
+let wsLast = 0, wsChain = Promise.resolve();
+const wsSleep = ms => new Promise(r => setTimeout(r, ms));
+function wsApi(params) {   // 站点限流很严：所有请求排队，间隔 ≥0.7 秒；被限流就退避重试
+  const url = WSA + '?' + new URLSearchParams({ format: 'json', origin: '*', ...params });
+  const run = async () => {
+    for (let t = 0; t < 4; t++) {
+      await wsSleep(Math.max(0, wsLast + 700 - Date.now())); wsLast = Date.now();
+      let r; try { r = await fetch(url, { signal: AbortSignal.timeout(25000) }); } catch { throw new ApiError('连不上维基文库，请检查网络', 'net'); }
+      if (r.status === 429) { await wsSleep(2500 * (t + 1)); continue; }
+      if (!r.ok) throw new ApiError('维基文库返回 ' + r.status, 'src');
+      return r.json();
+    }
+    throw new ApiError('维基文库限流了，过一会儿再试', 'src');
+  };
+  const x = wsChain.then(run, run); wsChain = x.catch(() => {}); return x;
+}
+// [页面标题(繁体), 显示名, 作者, 说明]
+const WORKS = [
+  ['紅樓夢', '红楼梦', '曹雪芹 / 高鹗', '四大名著 · 120 回'], ['三國演義', '三国演义', '罗贯中', '四大名著'], ['西遊記', '西游记', '吴承恩', '四大名著 · 100 回'], ['水滸傳 (100回本)', '水浒传（100 回本）', '施耐庵', '四大名著'],
+  ['儒林外史', '儒林外史', '吴敬梓', '讽刺小说'], ['封神演義', '封神演义', '许仲琳', '神魔小说'], ['鏡花緣', '镜花缘', '李汝珍', '百回'], ['說岳全傳', '说岳全传', '钱彩', '英雄传奇'],
+  ['兒女英雄傳', '儿女英雄传', '文康', '侠义小说'], ['老殘遊記', '老残游记', '刘鹗', '晚清小说'], ['官場現形記', '官场现形记', '李宝嘉', '晚清谴责小说'], ['聊齋志異', '聊斋志异', '蒲松龄', '志怪短篇'],
+  ['喻世明言', '喻世明言', '冯梦龙', '三言'], ['警世通言', '警世通言', '冯梦龙', '三言'], ['醒世恆言', '醒世恒言', '冯梦龙', '三言'],
+  ['初刻拍案驚奇', '初刻拍案惊奇', '凌濛初', '二拍'], ['二刻拍案驚奇', '二刻拍案惊奇', '凌濛初', '二拍'], ['今古奇觀', '今古奇观', '抱瓮老人', '话本选集'], ['論語', '论语', '孔子弟子', '儒家经典'],
+];
+const WSEC = [['四大名著', 0, 4], ['明清长篇小说', 4, 11], ['短篇与话本', 11, 18], ['经典', 18, 19]];
+const wsConv = async (text, variant) => {   // 借站点自带的繁简转换
+  try { const r = await wsApi({ action: 'parse', text, contentmodel: 'wikitext', prop: 'text', variant, disablelimitreport: 1 }); return decodeEnt(r.parse.text['*'].replace(/<[^>]*>/g, '')).trim(); } catch { return text; }
+};
+const wsText = html => {
+  let h = html;
+  const cut = re => { const i = h.search(re); if (i > 0) h = h.slice(0, i); };
+  cut(/<div class="licenseContainer/); cut(/<div class="mw-references|<ol class="references"/);
+  h = h.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<sup[^>]*class="[^"]*reference[^"]*"[\s\S]*?<\/sup>/g, '');
+  const i = h.indexOf('<hr'); if (i > 0 && i < 1500) h = h.slice(i);   // 去掉顶部"回目录/上一回/下一回"导航
+  const lines = decodeEnt(h.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|dd|li|h\d|tr)>/gi, '\n').replace(/<[^>]*>/g, '')).split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const k = lines.findLastIndex(x => /^(注释|校勘记|注解|脚注|参考文献)$/.test(x)); if (k > 0 && lines.length - k < 40) lines.length = k;
+  return lines;
+};
+const WW = {
+  async book({ id }) {
+    const title = id.slice(1);
+    const r = await wsApi({ action: 'parse', page: title, prop: 'text', variant: 'zh-hans', redirects: 1, disablelimitreport: 1, disableeditsection: 1 });
+    if (!r.parse) throw new ApiError('没有找到这部作品', 'src');
+    const html = r.parse.text['*'], prefixes = [title, r.parse.title], chapters = [], seen = new Set();
+    for (const m of html.matchAll(/<a href="\/wiki\/([^"#?]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+      let name; try { name = decodeURIComponent(m[1]).replace(/_/g, ' '); } catch { continue; }
+      const pf = prefixes.find(x => name.startsWith(x + '/')); if (!pf || seen.has(name)) continue; seen.add(name);
+      chapters.push({ c: name.slice(pf.length + 1).replace(/\//g, '\u2215'), t: decodeEnt(m[2].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim() });
+    }
+    if (!chapters.length) chapters.push({ c: '_', t: '全文' });
+    const w = WORKS.find(x => x[0] === title);
+    return { id, title: w ? w[1] : title, author: w ? w[2] : '', type: '公版经典', status: '全本', words: '', updated: '—', cover: '', chapters,
+      intro: `${w ? w[3] + '。' : ''}来自维基文库（zh.wikisource.org）的公版文本，已按简体显示。` };
+  },
+  async chap({ id, c }) {
+    const title = id.slice(1), page = c === '_' ? title : `${title}/${c.replace(/\u2215/g, '/')}`;
+    const r = await wsApi({ action: 'parse', page, prop: 'text', variant: 'zh-hans', redirects: 1, disablelimitreport: 1, disableeditsection: 1 });
+    if (!r.parse) throw new ApiError('这一章没有取到', 'src');
+    const lines = wsText(r.parse.text['*']);
+    const head = lines[0] && lines[0].length <= 60 ? lines.shift() : c.replace(/\u2215/g, '/');
+    if (!lines.length) throw new ApiError('这一章没有解析到正文', 'src');
+    return { title: head, paras: lines };
+  },
+  async search({ q }) {
+    const hant = await wsConv(q, 'zh-hant');
+    const terms = [...new Set([hant, q])], seen = new Set(), tops = [];
+    for (const t of terms) {
+      const r = await wsApi({ action: 'query', list: 'search', srsearch: t, srnamespace: 0, srlimit: 40, srprop: '' });
+      for (const x of r.query?.search || []) { const top = x.title.split('/')[0]; if (!seen.has(top)) { seen.add(top); tops.push(top); } }
+    }
+    const hans = tops.length ? (await wsConv(tops.join('\n'), 'zh-hans')).split('\n') : [];
+    return { list: tops.slice(0, 25).map((t, i) => ({ id: 'w' + t, title: (hans[i] || t).trim(), author: (WORKS.find(w => w[0] === t) || [])[2] || '', status: '', words: '', cover: '' })) };
+  },
+};
+const SOURCES = { p: '飘天文学', q: '笔趣阁', w: '维基文库' }, SRC_SHORT = { p: '飘天', q: '笔趣阁', w: '文库' };
+const srcOf = id => { const c = String(id)[0]; return c === 'q' ? 'q' : c === 'w' ? 'w' : 'p'; };   // 书和书源绑定：由 id 决定，和当前选的书源无关
+const curSrc = () => { const v = store.get('src', 'p'); return SOURCES[v] ? v : 'p'; };
+const BYSRC = { p: PT, q: QQ, w: WW };
 const SRC = {
-  rank: a => PT.rank(a), home: a => PT.home(a), search: a => PT.search(a),
-  book: a => (isQ(a.id) ? QQ.book(a) : PT.book(a)), chap: a => (isQ(a.id) ? QQ.chap(a) : PT.chap(a)),
+  rank: a => PT.rank(a), home: a => PT.home(a),
+  search: a => (curSrc() === 'q' ? Promise.reject(new ApiError('笔趣阁的搜索有人机验证，这里没法用；请在「发现」里按分类、榜单找书，或在「我的」里切换到别的书源再搜', 'src')) : BYSRC[curSrc()].search(a)),
+  book: a => BYSRC[srcOf(a.id)].book(a), chap: a => BYSRC[srcOf(a.id)].chap(a),
   qhome: a => QQ.home(a), qcat: a => QQ.cat(a), qrank: a => QQ.rank(a),
 };
 const nv = (route, params = {}) => SRC[route](params);
@@ -412,13 +492,13 @@ document.addEventListener('click', e => {
 function HomeView(el) {
   el.classList.add('tabv');
   const all = Object.values(Books.all), fav = all.filter(b => b.fav).sort((a, c) => c.t - a.t), rec = all.filter(b => !b.fav).sort((a, c) => c.t - a.t).slice(0, 9);
-  const card = b => `<a class="bk" href="#/b/${esc(b.id)}">${unread(b) ? `<span class="badge">${unread(b) > 99 ? '99+' : unread(b)}</span>` : ''}${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${b.ci || b.cp ? '读到 ' + ((b.ci || 0) + 1) + (b.total ? '/' + b.total : '') + ' 章' : '未读'}</div></a>`;
+  const card = b => `<a class="bk" href="#/b/${esc(b.id)}">${unread(b) ? `<span class="badge">${unread(b) > 99 ? '99+' : unread(b)}</span>` : ''}${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${SRC_SHORT[srcOf(b.id)]} · ${b.ci || b.cp ? '读到 ' + ((b.ci || 0) + 1) + (b.total ? '/' + b.total : '') + ' 章' : '未读'}</div></a>`;
   el.innerHTML = `${topbar('书架', false, '<button class="chip" id="rf">检查更新</button>')}
     ${fav.length ? `<div class="shelf" id="sh">${fav.map(card).join('')}</div>` : `<div class="empty">书架还是空的<br>去「发现」看看推荐和排行榜，或「搜索」找一本书<br><a class="btn pri" style="display:inline-block;margin:16px 6px 0" href="#/d">去发现</a><a class="btn" style="display:inline-block;margin:16px 6px 0" href="#/s">去搜索</a></div>`}
     ${rec.length ? `<div class="sec">最近阅读 <small id="cr">清空</small></div><div class="shelf">${rec.map(card).join('')}</div>` : ''}
     ${tabbar('#/')}`;
   const refresh = async (manual) => {
-    const targets = fav.filter(b => manual || !b.chk || Date.now() - b.chk > 30 * 60e3);
+    const targets = fav.filter(b => srcOf(b.id) !== 'w').filter(b => manual || !b.chk || Date.now() - b.chk > 30 * 60e3);
     if (!targets.length) { if (manual) toast('书架里没有书'); return; }
     let n = 0, q = [...targets];
     await Promise.all([0, 1].map(async () => { for (let b; (b = q.shift());) { try { const d = await getBook(b.id, { fresh: true }); touch(b.id, { chk: Date.now() }); n++; } catch (e) { if (manual && e.code === 'proxy') { toast(e.message, 4500); q = []; } } } }));
@@ -433,8 +513,8 @@ function HomeView(el) {
 const RANKS = [['allvisit', '总榜'], ['monthvisit', '月榜'], ['weekvisit', '周榜'], ['dayvisit', '日榜'], ['monthvote', '推荐榜'], ['goodnum', '收藏榜'], ['postdate', '新书'], ['lastupdate', '最近更新'], ['size', '字数']];
 const CATS = [['c', '全部'], ['c1', '玄幻魔法'], ['c2', '武侠修真'], ['c3', '都市言情'], ['c4', '历史军事'], ['c5', '网游竞技'], ['c6', '科幻小说'], ['c7', '恐怖灵异'], ['c8', '同人漫画'], ['c9', '其他类型']];
 const QCATS = [['xuanhuan', '玄幻'], ['wuxia', '武侠'], ['dushi', '都市'], ['lishi', '历史'], ['wangyou', '网游'], ['kehuan', '科幻'], ['mm', '女生'], ['quanben', '全本']];
-const srcChips = cur => `<div class="chips" style="padding-bottom:10px"><button class="chip${cur !== 'q' ? ' on' : ''}" data-src="p">飘天文学</button><button class="chip${cur === 'q' ? ' on' : ''}" data-src="q">笔趣阁（需大陆代理）</button></div>`;
-function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); location.hash = '#/d'; render(); }); }
+const srcChips = cur => `<div class="chips" style="padding-bottom:10px">${Object.entries(SOURCES).map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-src="${k}">${n}</button>`).join('')}</div>`;
+function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); if (location.hash === '#/d') render(); else location.hash = '#/d'; }); }
 // 笔趣阁：首页推荐 / 分类 / 榜单（它的搜索有人机验证，所以只做浏览）
 function DiscoverQ(el, mode) {
   el.classList.add('tabv');
@@ -456,8 +536,18 @@ function DiscoverQ(el, mode) {
     }).join('') || '<div class="empty">这个栏目暂时没有内容</div>';
   }).catch(e => { const box = $('#qb', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:12px" onclick="render()">重试</button>${e.code === 'cfg' ? '<br><a class="btn pri" style="display:inline-block;margin-top:10px" href="#/me">去设置</a>' : ''}</div>`; });
 }
+// 维基文库：公版经典名著清单（目录和正文点进去才取）
+function DiscoverW(el) {
+  el.classList.add('tabv');
+  const row = (w, i) => `<a class="li" href="#/b/${encodeURIComponent('w' + w[0])}">${coverHtml({ title: w[1] })}<div class="tx"><b>${esc(w[1])}</b><div class="m">${esc(w[2])}</div><div class="m">${esc(w[3])}</div></div></a>`;
+  el.innerHTML = `${topbar('发现', false)}${srcChips('w')}
+    ${WSEC.map(([n, a, b]) => `<div class="sec">${n}</div><div>${WORKS.slice(a, b).map(row).join('')}</div>`).join('')}
+    <p class="hint" style="padding:6px 20px 24px">来自维基文库的公版文本，海外直连，不需要代理。想找别的作品，在「搜索」里搜（当前书源是维基文库时）。</p>${tabbar('#/d')}`;
+  bindSrc(el);
+}
 function DiscoverView(el, sort) {
-  if (store.get('src', 'p') === 'q') return DiscoverQ(el, sort);
+  if (curSrc() === 'q') return DiscoverQ(el, sort);
+  if (curSrc() === 'w') return DiscoverW(el);
   el.classList.add('tabv');
   sort = [...RANKS, ...CATS].some(r => r[0] === sort) ? sort : 'allvisit';
   el.innerHTML = `${topbar('发现', false)}${srcChips('p')}
@@ -501,12 +591,13 @@ function SearchView(el, q, by) {
   el.innerHTML = `${topbar('搜索', false)}
     <form class="sbox" id="f"><input id="q" type="search" enterkeyhint="search" placeholder="书名或作者" value="${esc(q)}" autocomplete="off"><button class="btn pri">搜索</button></form>
     <div class="seg"><button class="chip${by === 'name' ? ' on' : ''}" data-by="name">按书名</button><button class="chip${by === 'author' ? ' on' : ''}" data-by="author">按作者</button></div>
-    <div id="res">${q ? '<div class="spin"></div>' : '<div class="empty">输入书名或作者名搜索<br><small class="hint">书源：飘天文学</small></div>'}</div>${tabbar('#/s')}`;
+    <div id="res">${q ? '<div class="spin"></div>' : '<div class="empty">输入书名或作者名搜索<br><small class="hint">当前书源：${esc(SOURCES[curSrc()])}（在「我的」里切换）</small></div>'}</div>${tabbar('#/s')}`;
   let curBy = by;
   const go = () => { const v = $('#q', el).value.trim(); if (v) location.hash = `#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`; };
   $('#f', el).onsubmit = e => { e.preventDefault(); go(); };
   el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { curBy = b.dataset.by; el.querySelectorAll('[data-by]').forEach(x => x.classList.toggle('on', x === b)); if ($('#q', el).value.trim()) go(); });
   if (!q) return;
+  if (curSrc() === 'q') { $('#res', el).innerHTML = '<div class="empty">笔趣阁的搜索有人机验证，这里没法用<br><small class="hint">请在「发现」里按分类、榜单找书；或在「我的」里切换书源再搜</small></div>'; return; }
   nv('search', { q, by: by === 'author' ? 'author' : 'name' }).then(d => {
     const box = $('#res', el); if (!box) return;
     box.innerHTML = d.list.length ? d.list.map(b => `<a class="li" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)} · ${esc(b.status || '')} ${b.words ? '· ' + esc(b.words) : ''}</div>${b.latest ? `<div class="m">最新：<em>${esc(b.latest)}</em></div>` : ''}<div class="m">更新 ${esc(b.updated || '')}</div></div></a>`).join('') : '<div class="empty">没有找到<br><small class="hint">换个关键词，或试试按作者搜索</small></div>';
@@ -782,6 +873,9 @@ function MeView(el) {
   el.classList.add('tabv');
   const cnt = Object.keys(Books.all).length;
   el.innerHTML = `${topbar('我的', false)}
+    <div class="sec">书源</div>
+    <div class="set"><label>当前书源<select id="sr">${Object.entries(SOURCES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label></div>
+    <p class="hint" style="padding:0 20px 8px">决定「发现」和「搜索」用哪个书源。书架里的书永远走它加入时的书源，切换书源不会影响已加入的书。</p>
     <div class="sec">设置</div>
     <div class="set"><label>代理地址<input class="input" id="px" placeholder="${esc(DEFAULT_PROXY)}" value="${esc(S.proxy)}"></label>
       <label>阅读时亮屏<select id="wk"><option value="1">一直常亮</option><option value="m8">8分钟后息屏</option><option value="0">跟随系统</option></select></label></div>
@@ -793,6 +887,8 @@ function MeView(el) {
     <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>
     <p class="hint" style="padding:0 20px 8px">书源是飘天文学（piaotia.com）。页面是 GBK 编码、浏览器不能直接读取，所以经过和漫画 App 共用的 Cloudflare Worker（项目里的 <b>pica-reader/worker.js</b>）里的通用代理 <b>/_p</b> 抓取，解析在本页完成；以后换书源只改本应用，不用再动 Worker。Worker 只需要部署一次最新版。</p>
     <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')}</p>${tabbar('#/me')}`;
+  $('#sr', el).value = curSrc();
+  $('#sr', el).onchange = e => { store.set('src', e.target.value); toast('已切换到 ' + SOURCES[e.target.value]); };
   $('#wk', el).value = S.wake === true ? '1' : S.wake === 'm8' ? 'm8' : '0';
   $('#wk', el).onchange = e => { S.wake = e.target.value === '1' ? true : e.target.value === 'm8' ? 'm8' : false; store.set('wake', S.wake); };
   $('#px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
@@ -804,7 +900,7 @@ function MeView(el) {
   };
   $('#ck', el).onclick = async () => {
     const s = $('#cs', el); s.textContent = '检测中…';
-    try { await nv('search', { q: '牧神记' }); s.textContent = '✅ 代理可用，书源可以访问'; } catch (e) { s.textContent = (e.code === 'proxy' ? '❌ ' : '⚠️ ') + e.message; }
+    try { await PT.search({ q: '牧神记' }); s.textContent = '✅ 代理可用，书源可以访问'; } catch (e) { s.textContent = (e.code === 'proxy' ? '❌ ' : '⚠️ ') + e.message; }
   };
   $('#cc', el).onclick = async () => { await DB.clear(); bookCache.clear(); toast('已清除缓存'); };
 }
