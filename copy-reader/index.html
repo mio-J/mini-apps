@@ -221,7 +221,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = 4;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 5;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -340,9 +340,9 @@ async function loadDetail(p, opts = {}) {
 }
 function epsOf(d) {
   const out = []; let n = 0;
-  for (const g of d.groups) {
-    for (const c of g.chapters) out.push({ order: ++n, title: (d.groups.length > 1 && g.key !== 'default' ? g.name + ' · ' : '') + c.name, uuid: c.id });
-  }
+  d.groups.forEach((g, gi) => {
+    for (const c of g.chapters) out.push({ order: ++n, main: gi === 0, title: (d.groups.length > 1 && g.key !== 'default' ? g.name + ' · ' : '') + c.name, uuid: c.id });
+  });
   return out;
 }
 // 章节图片：一次请求拿到整章的图片地址
@@ -760,12 +760,13 @@ function ShelfView(el) {
   el.classList.add('tabv');
   const rows = () => Fav.all().map(f => {
     const h = Hist.get(f.id), n = (Meta.get(f.id) || {}).n || 0;
-    return { f, h, n, upd: n && f.seen != null ? Math.max(0, n - f.seen) : 0 };
+    const pos = h ? Math.min(h.ep, n || h.ep) : 0;   // h.ep 是章节在列表里的序号（主线在前），与标题里的 21.5 话无关
+    return { f, h, n, pos, left: n && h ? Math.max(0, n - pos) : 0, upd: n && f.seen != null ? Math.max(0, n - f.seen) : 0 };
   }).sort((a, b) => (b.upd > 0) - (a.upd > 0) || ((b.h && b.h.t) || b.f.t) - ((a.h && a.h.t) || a.f.t));
-  const card = ({ f, h, n, upd }) => {
+  const card = ({ f, h, n, pos, left, upd }) => {
     const href = h ? `#/read/${esc(f.id)}/${h.ep}?p=${h.page || 0}` : `#/comic/${esc(f.id)}`;
-    const line = h ? '看到：' + (h.epTitle || '第' + h.ep + '话') : '还没开始看';
-    const cnt = n ? `共 ${n} 话${upd ? '' : ' · 已是最新'}` : '检查更新中…';
+    const line = h ? '看到：' + (h.epTitle || '第' + h.ep + '话') + (n ? `（${pos}/${n}）` : '') : '还没开始看';
+    const cnt = !n ? '检查更新中…' : !h ? `共 ${n} 话` : left ? `还剩 ${left} 话没看` : '已看完最新话 ✓';
     return `<a class="card" href="${href}" data-go="${href}"><div class="cv">${f.cover ? imgTag(f.cover) : ''}${upd ? `<span class="upb">更新 ${upd} 话</span>` : ''}<span class="shi" data-go="#/comic/${esc(f.id)}">详情</span></div>
       <div class="ct">${esc(f.name)}</div><div class="cs rd">${esc(line)}</div><div class="cs">${esc(cnt)}</div></a>`;
   };
@@ -803,7 +804,7 @@ function ShelfView(el) {
 /* ============ 漫画详情 ============ */
 function DetailView(el, id) {
   el.innerHTML = `${topbar('详情')}<div id="body"><div class="spin"></div></div>`;
-  let d = null, eps = [], asc = true;
+  let d = null, eps = [], asc = true, showExtra = false;
   const readInfo = () => {
     const h = Hist.get(d.id);
     if (h && eps.find(e => e.order === h.ep)) return { order: h.ep, page: h.page, label: `继续阅读 · ${h.epTitle || ''}` + (h.page ? ` P${h.page + 1}` : '') };
@@ -811,7 +812,8 @@ function DetailView(el, id) {
   };
   function draw() {
     const ri = eps.length ? readInfo() : null, h = Hist.get(d.id), readSet = new Set(h?.read || []);
-    const list = asc ? eps : [...eps].reverse(), fav = Fav.has(d.id);
+    const mainEps = eps.filter(e => e.main), extra = eps.filter(e => !e.main), list = asc ? mainEps : [...mainEps].reverse(), fav = Fav.has(d.id);
+    const epBtn = e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`;
     $('#body', el).innerHTML = `
       <div class="dhead"><div class="cv">${d.cover ? imgTag(d.cover, 'ok') : ''}</div>
         <div class="dinfo"><h2>${esc(d.name)}</h2>
@@ -821,13 +823,15 @@ function DetailView(el, id) {
       <div class="acts">${ri ? `<button class="btn pri" id="rd">${esc(ri.label)}</button>` : '<button class="btn pri" disabled>暂无章节</button>'}<button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '✓ 已在书架' : '＋ 加入书架'}</button></div>
       <div class="chips wrap" style="margin-bottom:12px">${d.themes.map(t => `<a class="chip" ${lnk('#/list?theme=' + enc(t.pw) + '&n=' + enc(t.name))}>${esc(t.name)}</a>`).join('')}</div>
       ${d.intro ? `<div class="desc clip" id="ds">${esc(d.intro)}</div>` : ''}
-      ${eps.length ? `<div class="sec">章节（${eps.length}） <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
-      <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>`
+      ${eps.length ? `<div class="sec">章节（${mainEps.length}） <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
+      <div class="eps">${list.map(epBtn).join('')}</div>
+      ${extra.length ? `<div class="sec" style="margin-top:18px">单行本 / 番外（${extra.length}） <small><button class="chip" id="xt">${showExtra ? '收起 ▴' : '展开 ▾'}</button></small></div>${showExtra ? `<div class="eps">${extra.map(epBtn).join('')}</div>` : ''}` : ''}`
       : `<div class="empty">没有取到章节列表<br><span class="hint">${esc(d.chapErr || '服务器没有返回章节，请稍后重试')}</span><br><br><button class="btn" id="rt">重试</button></div>`}
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
     if ($('#rd', b)) $('#rd', b).onclick = () => nav(`#/read/${d.id}/${ri.order}?p=${ri.page || 0}`);
     const so = $('#so', b); if (so) so.onclick = () => { asc = !asc; draw(); };
+    const xt = $('#xt', b); if (xt) xt.onclick = () => { showExtra = !showExtra; draw(); };
     const ds = $('#ds', b); if (ds) ds.onclick = () => ds.classList.toggle('clip');
     const rt = $('#rt', b); if (rt) rt.onclick = async () => { await DB.del('v1:detail2:' + id); destroyView('/comic/' + id); render(); };
     b.querySelectorAll('.ep').forEach(x => x.onclick = () => nav(`#/read/${d.id}/${x.dataset.o}`));
@@ -870,8 +874,9 @@ function ReaderView(el, id, order0, q) {
   const chapCache = new Map();
   const startPage = Math.max(0, +q.get('p') || 0);
   const epIdxOf = ord => eps.findIndex(e => e.order === ord);
-  const hasNext = () => chap && chap.epIdx < eps.length - 1;
-  const hasPrev = () => chap && chap.epIdx > 0;
+  const adj = (i, d) => { const a = eps[i], b = eps[i + d]; return a && b && a.main === b.main ? b : null; };   // 主线与单行本/番外之间不互相翻
+  const hasNext = () => chap && !!adj(chap.epIdx, 1);
+  const hasPrev = () => chap && !!adj(chap.epIdx, -1);
   const total = () => chap ? chap.total : 0;
   const showUI = v => { uiHidden = !v; top.classList.toggle('hid', !v); bot.classList.toggle('hid', !v); if (!v) panel.classList.remove('on'); };
 
@@ -906,7 +911,7 @@ function ReaderView(el, id, order0, q) {
     Hist.save({ id: String(album.id), title: album.name, cover: album.cover, ep: chap.order, epTitle: chap.title, page: Math.max(0, Math.min(cur, total() - 1)) });
     Fav.patch(String(album.id), { seen: mainCount(album) });
   }
-  function gotoEp(d) { const e = eps[chap.epIdx + d]; if (e) nav(`#/read/${id}/${e.order}`, true); }
+  function gotoEp(d) { const e = adj(chap.epIdx, d); if (e) nav(`#/read/${id}/${e.order}`, true); }
 
   /* ---------- 模式一：上下连续滚动（章节自动衔接） ---------- */
   let io = null, sentIO = null, lazyIO = null, sentVisible = false, sections = [], extending = false, tracking = false, endbox = null;
@@ -978,7 +983,7 @@ function ReaderView(el, id, order0, q) {
     if (destroyed || mode !== 'scroll' || extending || !sentVisible) return;
     const last = sections[sections.length - 1];
     if (!last || !last.c.done || last.n < last.c.urls.length) return;
-    const next = eps[last.c.epIdx + 1]; if (!next) return;
+    const next = adj(last.c.epIdx, 1); if (!next) return;
     extending = true;
     const nc = getChapter(next.order);
     nc.first.then(() => { extending = false; if (!destroyed && mode === 'scroll') addSection(nc, 0); },
@@ -987,7 +992,7 @@ function ReaderView(el, id, order0, q) {
   function updateEnd(failed) {
     if (!endbox) return;
     const last = sections[sections.length - 1]; if (!last) return;
-    const nxt = eps[last.c.epIdx + 1], allIn = last.c.done && last.n >= last.c.urls.length;
+    const nxt = adj(last.c.epIdx, 1), allIn = last.c.done && last.n >= last.c.urls.length;
     endbox.innerHTML = !allIn ? '<span>加载中…</span>'
       : nxt ? (failed ? '<span>下一章加载失败</span><button class="btn pri" id="ld">重试</button>' : `<span>正在衔接：${esc(nxt.title)}</span>`)
         : '<span>已是最后一章</span><button class="btn pri" id="bk2">返回详情</button>';
