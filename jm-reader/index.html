@@ -311,7 +311,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 18;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 19;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -486,9 +486,15 @@ const Fav = {
 /* ============ 标题翻译（批量请求 + 本地缓存） ============ */
 // 只翻译卡片/列表/详情/历史里的作品标题，不碰评论和正文；一屏的标题合并成一次请求。
 const TR = {
-  on: store.get('tr', false), cache: store.get('trc', {}), pend: new Set(), busy: false, off: 0, warned: false, t1: 0, t2: 0, st: '还没有请求过',
+  on: store.get('tr', false), cache: store.get('trc2', {}), pend: new Set(), busy: false, off: 0, warned: false, t1: 0, t2: 0, st: '还没有请求过',
   SEL: '.card .ct, .ri b, .dinfo h2, .row .t b',
   need: s => /[\u3040-\u30ff\uac00-\ud7af]/.test(s) || (!/[\u4e00-\u9fff]/.test(s) && /[A-Za-z]{3}/.test(s)),   // 含假名/韩文，或纯英文才翻
+  // 标题常见格式：[社团 (作者)] 作品名 [汉化组] [其他标签]；只翻译中间的作品名，前后的方括号标签原样保留
+  split(o) {
+    const TAG = String.raw`(?:\s*(?:\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）))*`;
+    const m = o.match(new RegExp('^(' + TAG + ')\\s*([\\s\\S]*?)\\s*(' + TAG + ')$'));
+    return m ? [m[1], m[2].trim(), m[3]] : ['', o, ''];
+  },
   apply(el, o, t) {
     el.dataset.o = o; el.textContent = t; el.title = o;
     if (el.matches('.dinfo h2') && !el.nextElementSibling?.classList.contains('tro')) el.insertAdjacentHTML('afterend', `<div class="tro">${esc(o)}</div>`);
@@ -499,9 +505,11 @@ const TR = {
     document.querySelectorAll(this.SEL).forEach(el => {
       if (el.dataset.o) return;
       const o = el.textContent.trim();
-      if (!o || !this.need(o)) return;
-      if (this.cache[o]) this.apply(el, o, this.cache[o]);
-      else if (!this.pend.has(o)) { this.pend.add(o); added = true; }
+      if (!o) return;
+      const [lead, core, trail] = this.split(o);
+      if (!core || !this.need(core)) return;
+      if (this.cache[core]) this.apply(el, o, (lead ? lead.trim() + ' ' : '') + this.cache[core] + (trail ? ' ' + trail.trim() : ''));
+      else if (!this.pend.has(core)) { this.pend.add(core); added = true; }
     });
     if (added || this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 500); }
   },
@@ -509,7 +517,9 @@ const TR = {
     document.querySelectorAll('[data-o]').forEach(el => { el.textContent = el.dataset.o; el.removeAttribute('title'); delete el.dataset.o; });
     document.querySelectorAll('.tro').forEach(x => x.remove());
   },
-  set(on) { this.on = on; store.set('tr', on); on ? this.scan() : this.restore(); },
+  btn() { return `<button class="chip trb${this.on ? ' on' : ''}">译 ${this.on ? '开' : '关'}</button>`; },   // 顶栏上的快速开关
+  paint() { document.querySelectorAll('.trb').forEach(b => { b.classList.toggle('on', this.on); b.textContent = '译 ' + (this.on ? '开' : '关'); }); const sel = document.getElementById('s-tr'); if (sel) sel.value = this.on ? '1' : '0'; },
+  set(on) { this.on = on; store.set('tr', on); this.paint(); on ? this.scan() : this.restore(); },
   async flush() {
     if (this.busy || !this.pend.size) return;
     if (Date.now() < this.off) { this.t2 = setTimeout(() => this.flush(), this.off - Date.now() + 100); return; }
@@ -531,7 +541,7 @@ const TR = {
       if (out.length !== batch.length) throw new Error('翻译结果条数对不上');
       batch.forEach((t, i) => { this.cache[t] = out[i] || t; this.pend.delete(t); });
       const ks = Object.keys(this.cache); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete this.cache[k]);
-      store.set('trc', this.cache); this.warned = false; this.st = `成功：最近一次一次性翻译了 ${batch.length} 个标题`;
+      store.set('trc2', this.cache); this.warned = false; this.st = `成功：最近一次一次性翻译了 ${batch.length} 个标题`;
       this.scan();
     } catch (e) {
       this.off = Date.now() + 5 * 60e3;   // 被限流/失败：5 分钟后再试，期间显示原文
@@ -542,6 +552,7 @@ const TR = {
     if (this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 800); }
   },
   start() {
+    document.addEventListener('click', e => { if (e.target.closest('.trb')) { e.preventDefault(); this.set(!this.on); } });
     new MutationObserver(() => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.scan(), 150); }).observe(document.getElementById('app'), { childList: true, subtree: true });
     this.scan();
   },
@@ -827,7 +838,7 @@ const jmId = t => { const m = String(t).trim().match(/^(?:jm(\d{1,8})|(\d{5,8}))
 /* ============ 首页 ============ */
 function HomeView(el) {
   el.classList.add('tabv');
-  el.innerHTML = `${topbar('发现', false)}
+  el.innerHTML = `${topbar('发现', false, TR.btn())}
     <div class="scs"><a class="sc" href="#/week" data-go="#/week"><b>每周必看</b><span>官方每期精选</span></a><a class="sc" href="#/serial" data-go="#/serial"><b>连载更新</b><span>按星期查看</span></a></div>
     <div class="sec">分类</div><div class="chips wrap" id="cats"><span class="hint" style="padding:0 14px">加载中…</span></div>
     <div class="sec">热门标签</div><div class="chips" id="tags"></div>
@@ -866,7 +877,7 @@ function rankRow(c, i) {
 function RankView(el) {
   el.classList.add('tabv');
   let o = RANKS[1][0], c = '0', grid = null;
-  el.innerHTML = `${topbar('排行榜', false)}
+  el.innerHTML = `${topbar('排行榜', false, TR.btn())}
     <div class="chips" id="rt" style="margin-bottom:8px">${RANKS.map(([k, n]) => `<button class="chip${k === o ? ' on' : ''}" data-o="${k}">${n}</button>`).join('')}</div>
     <div class="chips" id="rc" style="margin-bottom:6px"><button class="chip on" data-c="0">全部</button></div>
     <div id="rl" class="rlist"></div>`;
@@ -960,7 +971,7 @@ function ListView(el, q) {
 function SearchView(el) {
   el.classList.add('tabv');
   const hist = () => store.get('shist', []);
-  el.innerHTML = `${topbar('搜索', false)}
+  el.innerHTML = `${topbar('搜索', false, TR.btn())}
     <form class="sbar" id="sf"><input class="input" id="q" type="search" placeholder="书名 / 作者 / 标签 / 车号" enterkeyhint="search"><button class="btn pri" type="submit">搜索</button></form>
     <div id="pre"><div class="sec">最近搜索 <small id="clr" style="cursor:pointer">清除</small></div><div class="chips wrap" id="sh"></div>
     <div class="sec">热门标签</div><div class="chips wrap" id="hot"></div></div>
@@ -1000,7 +1011,7 @@ function FavView(el) {
   el.classList.add('tabv');
   const draw = () => {
     const list = Fav.all();
-    el.innerHTML = `${topbar('我的收藏', false)}` + (list.length
+    el.innerHTML = `${topbar('我的收藏', false, TR.btn())}` + (list.length
       ? `<div class="grid">${list.map(cardHtml).join('')}</div><p class="hint" style="text-align:center;padding:18px">收藏保存在本机浏览器，不会同步到其他设备</p>`
       : '<div class="empty">还没有收藏<br>在漫画详情页点「收藏」即可</div>');
   };
