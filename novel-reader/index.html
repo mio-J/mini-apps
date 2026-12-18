@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 7;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 8;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -482,13 +482,54 @@ function render() {
   else if (p[0] === 'me') MeView(el);
   else HomeView(el);
   window.scrollTo(0, 0);
+  saveLast();
 }
-addEventListener('hashchange', render);
+// 导航栈（与 JM 漫画一致）：history.state.d 记录深度；标签页之间互相切换用 replace，不堆栈；被系统杀掉后重开按保存的栈重建
+const isTabHash = h => /^#\/(d|s|me)?(\/|$)/.test(h || '#/');
+function nav(hash, replace) {
+  const d = (history.state?.d || 0) + (replace ? 0 : 1);
+  history[replace ? 'replaceState' : 'pushState']({ d }, '', hash);
+  render();
+}
+function back() { if ((history.state?.d || 0) > 0) history.back(); else nav('#/', true); }
+addEventListener('popstate', render);
 document.addEventListener('click', e => {
-  const t = e.target.closest('.tabs a');   // 底部标签：互相切换用 replace，不往历史里堆栈
-  if (t) { e.preventDefault(); const h = t.getAttribute('href'); if (h !== location.hash && !(h === '#/' && !location.hash)) location.replace(h); return; }
-  const b = e.target.closest('[data-back]'); if (b) { e.preventDefault(); if (history.length > 1) history.back(); else location.hash = '#/'; }
+  if (e.target.closest('[data-back]')) { e.preventDefault(); back(); return; }
+  const a = e.target.closest('a[href^="#/"]');
+  if (!a || e.defaultPrevented) return;
+  e.preventDefault();
+  const h = a.getAttribute('href');
+  if (h === (location.hash || '#/')) return;
+  nav(h, isTabHash(h) && isTabHash(location.hash));
 });
+let ST = store.get('stack', []);   // 应用内的返回栈（与 history.state.d 一一对应）
+function saveLast() {
+  const h = location.hash || '#/', d = history.state?.d || 0;
+  ST.length = Math.min(ST.length, d); ST[d] = h; store.set('stack', ST);
+  store.set('last', { h, t: Date.now() });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+addEventListener('pagehide', saveLast);
+function rebuildFromSaved() {   // 系统把网页原样恢复成"只剩最后一页"（地址栏有页面，但前面的历史没了）时，用保存的返回栈补回去
+  if (!location.hash || location.hash === '#' || location.hash === '#/' || history.length > 1) return false;
+  const st = ST.filter(Boolean), cur = location.hash;
+  if (st.length < 2 || st[st.length - 1] !== cur) return false;
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+  ST = st; return true;
+}
+function restoreLast() {   // 全新启动、地址里没有页面时：回到上次的页面，并重建整条返回栈
+  if (rebuildFromSaved()) return;
+  const l = store.get('last', null);
+  if (!l || !l.h || l.h === '#/' || Date.now() - l.t > 7 * 864e5) return;
+  if (location.hash && location.hash !== '#' && location.hash !== '#/') return;
+  let st = ST.filter(Boolean);
+  if (!st.length || st[st.length - 1] !== l.h) st = [l.h];
+  if (!isTabHash(st[0])) st.unshift('#/');
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+  ST = st;
+}
 
 /* ============ 书架 ============ */
 function HomeView(el) {
@@ -516,7 +557,7 @@ const RANKS = [['allvisit', '总榜'], ['monthvisit', '月榜'], ['weekvisit', '
 const CATS = [['c', '全部'], ['c1', '玄幻魔法'], ['c2', '武侠修真'], ['c3', '都市言情'], ['c4', '历史军事'], ['c5', '网游竞技'], ['c6', '科幻小说'], ['c7', '恐怖灵异'], ['c8', '同人漫画'], ['c9', '其他类型']];
 const QCATS = [['xuanhuan', '玄幻'], ['wuxia', '武侠'], ['dushi', '都市'], ['lishi', '历史'], ['wangyou', '网游'], ['kehuan', '科幻'], ['mm', '女生'], ['quanben', '全本']];
 const srcChips = cur => `<div class="chips" style="padding-bottom:10px">${Object.entries(SOURCES).map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-src="${k}">${n}</button>`).join('')}</div>`;
-function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); if (location.hash === '#/d') render(); else location.replace('#/d'); }); }
+function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); if (location.hash === '#/d') render(); else nav('#/d', true); }); }
 // 笔趣阁：首页推荐 / 分类 / 榜单（它的搜索有人机验证，所以只做浏览）
 function DiscoverQ(el, mode) {
   el.classList.add('tabv');
@@ -525,7 +566,7 @@ function DiscoverQ(el, mode) {
     <div class="chips" id="qk"><button class="chip${!cur ? ' on' : ''}" data-m="">推荐</button>${QCATS.map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-m="${k}">${n}</button>`).join('')}<button class="chip${cur === 'rank' ? ' on' : ''}" data-m="rank">榜单</button></div>
     <div id="qb"><div class="spin"></div></div>${tabbar('#/d')}`;
   bindSrc(el);
-  el.querySelectorAll('#qk .chip').forEach(b => b.onclick = () => { location.replace('#/d/' + b.dataset.m); });
+  el.querySelectorAll('#qk .chip').forEach(b => b.onclick = () => { nav('#/d/' + b.dataset.m, true); });
   const card = b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`;
   const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span><div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)}</div></div></a>`;
   const load = cur === 'rank' ? () => nv('qrank') : cur ? () => nv('qcat', { slug: cur }) : () => nv('qhome');
@@ -575,7 +616,7 @@ function DiscoverView(el, sort) {
     } catch (e) { box.innerHTML = `${esc(e.message)}<br><button class="btn" id="lm" style="margin-top:10px">重试</button>`; $('#lm', el).onclick = more; }
     loading = false;
   };
-  el.querySelectorAll('#rk .chip, #ck .chip').forEach(b => b.onclick = () => { history.replaceState(null, '', `#/d/${b.dataset.k}`); sort = b.dataset.k; page = 0; ended = false; $('#rl', el).innerHTML = ''; el.querySelectorAll('.chips .chip').forEach(x => x.classList.toggle('on', x === b)); more(); });
+  el.querySelectorAll('#rk .chip, #ck .chip').forEach(b => b.onclick = () => { history.replaceState(history.state, '', `#/d/${b.dataset.k}`); saveLast(); sort = b.dataset.k; page = 0; ended = false; $('#rl', el).innerHTML = ''; el.querySelectorAll('.chips .chip').forEach(x => x.classList.toggle('on', x === b)); more(); });
   // 滚动接近底部时自动加载下一页
   el.addEventListener('scroll', () => { if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) more(); }, { passive: true });
   cached('home', 30 * 60e3, () => nv('home')).then(d => {
@@ -595,7 +636,7 @@ function SearchView(el, q, by) {
     <div class="seg"><button class="chip${by === 'name' ? ' on' : ''}" data-by="name">按书名</button><button class="chip${by === 'author' ? ' on' : ''}" data-by="author">按作者</button></div>
     <div id="res">${q ? '<div class="spin"></div>' : '<div class="empty">输入书名或作者名搜索<br><small class="hint">当前书源：${esc(SOURCES[curSrc()])}（在「我的」里切换）</small></div>'}</div>${tabbar('#/s')}`;
   let curBy = by;
-  const go = () => { const v = $('#q', el).value.trim(); if (v) location.replace(`#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`); };
+  const go = () => { const v = $('#q', el).value.trim(); if (v) nav(`#/s/${encodeURIComponent(v)}${curBy === 'author' ? '/author' : ''}`, true); };
   $('#f', el).onsubmit = e => { e.preventDefault(); go(); };
   el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { curBy = b.dataset.by; el.querySelectorAll('[data-by]').forEach(x => x.classList.toggle('on', x === b)); if ($('#q', el).value.trim()) go(); });
   if (!q) return;
@@ -620,8 +661,8 @@ function BookView(el, id, done) {
       <div class="sec">目录 <small id="all">全部 ${n} 章 ›</small></div>
       <div class="cl-row"><span class="hint">最新章节</span></div>
       <div class="eps">${d.chapters.slice(-8).reverse().map((c, i) => { const ix = n - 1 - i; return `<button class="ep${ix === readIdx && started ? ' cur' : ix < readIdx ? ' read' : ''}" data-i="${ix}">${esc(c.t)}</button>`; }).join('')}</div>`;
-    const read = i => { remember(d, { t: Date.now(), ci: i, cp: 0, total: n }); location.hash = `#/r/${encodeURIComponent(id)}/${d.chapters[i].c}`; };
-    $('#go', el).onclick = () => { if (!n) return toast('这本书还没有章节'); started ? (remember(d, { t: Date.now(), total: n }), location.hash = `#/r/${encodeURIComponent(id)}/${d.chapters[readIdx].c}`) : read(0); };
+    const read = i => { remember(d, { t: Date.now(), ci: i, cp: 0, total: n }); nav(`#/r/${encodeURIComponent(id)}/${d.chapters[i].c}`); };
+    $('#go', el).onclick = () => { if (!n) return toast('这本书还没有章节'); started ? (remember(d, { t: Date.now(), total: n }), nav(`#/r/${encodeURIComponent(id)}/${d.chapters[readIdx].c}`)) : read(0); };
     $('#fv', el).onclick = () => { const cur = Books.get(id); const nf = !(cur && cur.fav); remember(d, { fav: nf, total: n }); $('#fv', el).textContent = nf ? '✓ 已在书架' : '＋ 加入书架'; toast(nf ? '已加入书架' : '已移出书架'); };
     $('#mr', el).onclick = () => { const x = $('#in', el); x.classList.toggle('cl'); $('#mr', el).textContent = x.classList.contains('cl') ? '展开简介' : '收起简介'; };
     $('#all', el).onclick = () => openToc(d, Books.get(id)?.ci ?? -1, i => read(i));
@@ -663,7 +704,7 @@ function ReadView(el, id, cid, done) {
   const ratio = () => { if (paged()) { const n = pcnt.get(pg.i) || 1; return n > 1 ? pg.p / (n - 1) : 0; } const m = sc.scrollHeight - sc.clientHeight; return m > 0 ? Math.min(1, sc.scrollTop / m) : 0; };
   const saveProg = () => { if (book && Books.get(id)) touch(id, { ci: paged() ? pg.i : idx, cp: +ratio().toFixed(4), t: Date.now(), total: book.chapters.length }); };
   sc.addEventListener('scroll', () => { clearTimeout(saveT); saveT = setTimeout(saveProg, 500); pgEl.textContent = Math.round(ratio() * 100) + '%'; }, { passive: true });
-  const setChapUI = i => { const c = book.chapters[i]; idx = i; $('#tt', rd).textContent = c.t; $('#pv', rd).disabled = i <= 0; $('#nx', rd).disabled = i >= book.chapters.length - 1; history.replaceState(null, '', `#/r/${encodeURIComponent(id)}/${c.c}`); };
+  const setChapUI = i => { const c = book.chapters[i]; idx = i; $('#tt', rd).textContent = c.t; $('#pv', rd).disabled = i <= 0; $('#nx', rd).disabled = i >= book.chapters.length - 1; history.replaceState(history.state, '', `#/r/${encodeURIComponent(id)}/${c.c}`); saveLast(); };
 
   /* ================= 滚动模式 ================= */
   async function showScroll(i, pos) {
@@ -888,7 +929,7 @@ function MeView(el) {
     <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测飘天代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
     <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>
     <p class="hint" style="padding:0 20px 8px">书源是飘天文学（piaotia.com）。页面是 GBK 编码、浏览器不能直接读取，所以经过和漫画 App 共用的 Cloudflare Worker（项目里的 <b>pica-reader/worker.js</b>）里的通用代理 <b>/_p</b> 抓取，解析在本页完成；以后换书源只改本应用，不用再动 Worker。Worker 只需要部署一次最新版。</p>
-    <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')}</p>${tabbar('#/me')}`;
+    <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')} · 返回栈 ${ST.filter(Boolean).length} 层</p>${tabbar('#/me')}`;
   $('#sr', el).value = curSrc();
   $('#sr', el).onchange = e => { store.set('src', e.target.value); toast('已切换到 ' + SOURCES[e.target.value]); };
   $('#wk', el).value = S.wake === true ? '1' : S.wake === 'm8' ? 'm8' : '0';
@@ -926,14 +967,7 @@ async function checkUpdate(force) {
 }
 checkUpdate(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
-// 回到上次读的书：只在"从主屏幕冷启动、没有指定页面"时触发
-(() => {
-  if (location.hash && location.hash !== '#/') return;
-  const last = Object.values(Books.all).filter(b => b.t).sort((a, c) => c.t - a.t)[0];
-  if (last && navigator.standalone && !sessionStorage.getItem('resumed') && Date.now() - last.t < 12 * 3600e3 && (last.ci || last.cp)) {
-    sessionStorage.setItem('resumed', '1'); history.replaceState(null, '', '#/'); location.hash = `#/r/${encodeURIComponent(last.id)}`;
-  }
-})();
+restoreLast();
 render();
 </script>
 </body>
