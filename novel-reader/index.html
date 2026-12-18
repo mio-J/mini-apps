@@ -25,6 +25,7 @@ a{color:inherit;text-decoration:none}
 .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) 14px 10px;background:linear-gradient(var(--bg) 72%,rgba(14,20,18,0));min-height:52px}
 .top h1{margin:0;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--card);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 6px}
 .chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
 .chip.on{background:linear-gradient(135deg,var(--accent),#2fa876);color:#06150e;font-weight:600}
 .btn{border:0;border-radius:12px;padding:11px 18px;background:var(--card);cursor:pointer;font-size:15px}
@@ -46,6 +47,13 @@ a{color:inherit;text-decoration:none}
 .bk .ct{margin-top:6px;font-size:13.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bk .cs{margin-top:2px;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{position:absolute;top:6px;right:6px;background:#ff6a5f;color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;z-index:2}
+.hs{display:flex;gap:12px;overflow-x:auto;padding:0 14px 6px;scrollbar-width:none}.hs::-webkit-scrollbar{display:none}
+.rc{flex:none;width:104px;display:block}
+.rc .cv{position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#1c2a24,#23342c)}
+.rc .cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}.rc .cv img.ok{opacity:1}
+.rc .ct{margin-top:6px;font-size:13px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rc .cs{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn{flex:none;width:22px;margin-top:2px;text-align:center;font-weight:800;color:var(--dim);font-size:15px}.rn.top{color:var(--accent)}
 .li{display:flex;gap:12px;padding:10px 14px;align-items:flex-start;border-bottom:1px solid var(--line)}
 .li .cv{width:64px;flex:none;border-radius:6px}
 .li .tx{flex:1;min-width:0}
@@ -139,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 2;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 3;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -184,17 +192,37 @@ function bookMeta(html, id) {
     intro: intro.split(/<br\s*\/?>/i).map(plain).filter(Boolean).join('\n'), cover: `${NV}/files/article/image/${dir(id)}/${id}s.jpg`,
   };
 }
+const rowsOf = html => {   // 搜索结果与排行榜共用的表格行
+  const list = [];
+  for (const tr of html.match(/<tr>\s*<td class="odd"><a href="[^"]*\/bookinfo\/[\s\S]*?<\/tr>/g) || []) {
+    const m = tr.match(/bookinfo\/\d+\/(\d+)\.html">([^<]*)<\/a>[\s\S]*?<td class="even"><a[^>]*>([\s\S]*?)<\/a><\/td>\s*<td class="odd">([^<]*)<\/td>\s*<td class="even">([^<]*)<\/td>\s*<td class="odd"[^>]*>([^<]*)<\/td>\s*<td class="even"[^>]*>([^<]*)<\/td>/);
+    if (m) list.push({ id: m[1], title: plain(m[2]), latest: plain(m[3]), author: plain(m[4]), words: m[5].trim(), updated: m[6].trim(), status: m[7].trim(), cover: `${NV}/files/article/image/${dir(m[1])}/${m[1]}s.jpg` });
+  }
+  return list;
+};
 const SRC = {
+  async rank({ sort, page = 1 }) {
+    // 榜单：toplist.php?sort=…；分类：booksort{编号}/0/{页}.html（c 表示全部文章）
+    const url = /^c\d?$/.test(sort) ? `${NV}/booksort${sort.slice(1)}/0/${page}.html` : `${NV}/modules/article/toplist.php?sort=${sort}&page=${page}`;
+    const { html } = await px(url, { cs: 'gbk' });
+    return { list: rowsOf(html) };
+  },
+  async home() {
+    const { html } = await px(`${NV}/`, { cs: 'gbk' });
+    const cut = (a, b) => { const i = html.indexOf(a); return i < 0 ? '' : html.slice(i, b ? html.indexOf(b, i + 1) : undefined); };
+    const fresh = [];   // 新书推荐：封面 + 作者 + 简介
+    for (const m of cut('新书推荐', '火爆连载').matchAll(/bookinfo\/\d+\/(\d+)\.html" target="_blank" title="([^"]*)"[\s\S]*?作者：([^<]*)<[\s\S]*?<a title="[^"]*">([\s\S]*?)<\/a>/g))
+      fresh.push({ id: m[1], title: plain(m[2]), author: plain(m[3]), intro: plain(m[4]).replace(/\s*\.\.\.$/, '…'), cover: `${NV}/files/article/image/${dir(m[1])}/${m[1]}s.jpg` });
+    const hot = [];     // 火爆连载：封面 + 书名
+    for (const m of cut('火爆连载', '最近更新').matchAll(/bookinfo\/\d+\/(\d+)\.html" target="_blank"><SPAN[^>]*><u>([^<]*)<\/u>/g)) hot.push({ id: m[1], title: plain(m[2]), cover: `${NV}/files/article/image/${dir(m[1])}/${m[1]}s.jpg` });
+    return { fresh, hot };
+  },
   async search({ q, by }) {
     const type = by === 'author' ? 'author' : 'articlename';
     const { url, html } = await px(`${NV}/modules/article/search.php?searchtype=${type}&searchkey=${encodeURIComponent(q)}`, { cs: 'gbk', enc: 'gbk' });
     const one = url.match(/\/bookinfo\/\d+\/(\d+)\.html/);
     if (one) { const m = bookMeta(html, one[1]); return { list: [{ id: m.id, title: m.title, author: m.author, cover: m.cover, latest: '', updated: m.updated, words: m.words, status: m.status }] }; }
-    const list = [];
-    for (const tr of html.match(/<tr>\s*<td class="odd"><a href="[^"]*\/bookinfo\/[\s\S]*?<\/tr>/g) || []) {
-      const m = tr.match(/bookinfo\/\d+\/(\d+)\.html">([^<]*)<\/a>[\s\S]*?<td class="even"><a[^>]*>([\s\S]*?)<\/a><\/td>\s*<td class="odd">([^<]*)<\/td>\s*<td class="even">([^<]*)<\/td>\s*<td class="odd"[^>]*>([^<]*)<\/td>\s*<td class="even"[^>]*>([^<]*)<\/td>/);
-      if (m) list.push({ id: m[1], title: plain(m[2]), latest: plain(m[3]), author: plain(m[4]), words: m[5].trim(), updated: m[6].trim(), status: m[7].trim(), cover: `${NV}/files/article/image/${dir(m[1])}/${m[1]}s.jpg` });
-    }
+    const list = rowsOf(html);
     return { list };
   },
   async book({ id }) {
@@ -226,6 +254,11 @@ const DB = (() => {
     async prune(maxAge) { try { const db = await open(), t = db.transaction('kv', 'readwrite'), now = Date.now(); t.objectStore('kv').openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (now - (c.value.t || 0) > maxAge) c.delete(); c.continue(); } }; } catch {} },
   };
 })();
+async function cached(key, ttl, loader) {   // 命中且没过期直接用；过期了则请求，失败时退回旧数据
+  const hit = await DB.get(key);
+  if (hit && Date.now() - hit.t < ttl) return hit.d;
+  try { const d = await loader(); DB.set(key, { t: Date.now(), d }); return d; } catch (e) { if (hit) return hit.d; throw e; }
+}
 // 书籍信息（含全部目录）缓存 20 分钟；过期后先给旧的，同时后台刷新
 const bookCache = new Map();
 async function getBook(id, { fresh = false } = {}) {
@@ -264,6 +297,7 @@ const coverHtml = (b) => `<div class="cv"><div class="ph">${esc((b.title || '').
 const topbar = (title, back = true, extra = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 const TABS = [
   ['#/', '书架', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h12"/></svg>'],
+  ['#/d', '发现', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>'],
   ['#/s', '搜索', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'],
   ['#/me', '我的', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'],
 ];
@@ -303,6 +337,7 @@ function render() {
   const done = (fn) => { cleanup = fn || null; };
   if (p[0] === 'b') BookView(el, seg(p[1]), done);
   else if (p[0] === 'r') ReadView(el, seg(p[1]), p[2] ? seg(p[2]) : '', done);
+  else if (p[0] === 'd') done(DiscoverView(el, seg(p[1] || '')));
   else if (p[0] === 's') SearchView(el, seg(p[1] || ''), p[2] === 'author' ? 'author' : 'name');
   else if (p[0] === 'me') MeView(el);
   else HomeView(el);
@@ -319,7 +354,7 @@ function HomeView(el) {
   const all = Object.values(Books.all), fav = all.filter(b => b.fav).sort((a, c) => c.t - a.t), rec = all.filter(b => !b.fav).sort((a, c) => c.t - a.t).slice(0, 9);
   const card = b => `<a class="bk" href="#/b/${esc(b.id)}">${unread(b) ? `<span class="badge">${unread(b) > 99 ? '99+' : unread(b)}</span>` : ''}${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${b.ci || b.cp ? '读到 ' + ((b.ci || 0) + 1) + (b.total ? '/' + b.total : '') + ' 章' : '未读'}</div></a>`;
   el.innerHTML = `${topbar('书架', false, '<button class="chip" id="rf">检查更新</button>')}
-    ${fav.length ? `<div class="shelf" id="sh">${fav.map(card).join('')}</div>` : `<div class="empty">书架还是空的<br>去「搜索」找一本书，点「加入书架」<br><a class="btn pri" style="display:inline-block;margin-top:16px" href="#/s">去搜索</a></div>`}
+    ${fav.length ? `<div class="shelf" id="sh">${fav.map(card).join('')}</div>` : `<div class="empty">书架还是空的<br>去「发现」看看推荐和排行榜，或「搜索」找一本书<br><a class="btn pri" style="display:inline-block;margin:16px 6px 0" href="#/d">去发现</a><a class="btn" style="display:inline-block;margin:16px 6px 0" href="#/s">去搜索</a></div>`}
     ${rec.length ? `<div class="sec">最近阅读 <small id="cr">清空</small></div><div class="shelf">${rec.map(card).join('')}</div>` : ''}
     ${tabbar('#/')}`;
   const refresh = async (manual) => {
@@ -332,6 +367,46 @@ function HomeView(el) {
   $('#rf', el).onclick = () => refresh(true);
   const cr = $('#cr', el); if (cr) cr.onclick = () => { if (confirm('清空「最近阅读」？（书架里的书不受影响）')) { Object.values(Books.all).filter(b => !b.fav).forEach(b => delete Books.all[b.id]); Books.save(); render(); } };
   if (fav.length) setTimeout(() => el.isConnected && refresh(false), 400);
+}
+
+/* ============ 发现：推荐 + 排行榜 ============ */
+const RANKS = [['allvisit', '总榜'], ['monthvisit', '月榜'], ['weekvisit', '周榜'], ['dayvisit', '日榜'], ['monthvote', '推荐榜'], ['goodnum', '收藏榜'], ['postdate', '新书'], ['lastupdate', '最近更新'], ['size', '字数']];
+const CATS = [['c', '全部'], ['c1', '玄幻魔法'], ['c2', '武侠修真'], ['c3', '都市言情'], ['c4', '历史军事'], ['c5', '网游竞技'], ['c6', '科幻小说'], ['c7', '恐怖灵异'], ['c8', '同人漫画'], ['c9', '其他类型']];
+function DiscoverView(el, sort) {
+  el.classList.add('tabv');
+  sort = [...RANKS, ...CATS].some(r => r[0] === sort) ? sort : 'allvisit';
+  el.innerHTML = `${topbar('发现', false)}
+    <div id="rec"><div class="spin"></div></div>
+    <div class="sec">分类</div>
+    <div class="chips" id="ck">${CATS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
+    <div class="sec">排行榜</div>
+    <div class="chips" id="rk">${RANKS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
+    <div id="rl"></div><div class="empty" id="mr" style="padding:18px"></div>${tabbar('#/d')}`;
+  let page = 0, loading = false, ended = false, alive = true;
+  const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span>${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)} · ${esc(b.status)} · ${esc(b.words)}</div><div class="m">最新：<em>${esc(b.latest)}</em></div></div></a>`;
+  const more = async () => {
+    if (loading || ended) return; loading = true; const box = $('#mr', el); box.textContent = '加载中…';
+    try {
+      const d = await cached(`rank:${sort}:${page + 1}`, 30 * 60e3, () => nv('rank', { sort, page: page + 1 }));
+      if (!alive || !el.isConnected) return;
+      const base = page * 30; page++;
+      $('#rl', el).insertAdjacentHTML('beforeend', d.list.map((b, i) => row(b, base + i)).join(''));
+      if (d.list.length < 30 || page >= 10) { ended = true; box.textContent = page >= 10 ? '只显示前 300 名' : '没有更多了'; }
+      else box.innerHTML = '<button class="btn" id="lm">加载更多</button>';
+      const lm = $('#lm', el); if (lm) lm.onclick = more;
+    } catch (e) { box.innerHTML = `${esc(e.message)}<br><button class="btn" id="lm" style="margin-top:10px">重试</button>`; $('#lm', el).onclick = more; }
+    loading = false;
+  };
+  el.querySelectorAll('#rk .chip, #ck .chip').forEach(b => b.onclick = () => { history.replaceState(null, '', `#/d/${b.dataset.k}`); sort = b.dataset.k; page = 0; ended = false; $('#rl', el).innerHTML = ''; el.querySelectorAll('.chips .chip').forEach(x => x.classList.toggle('on', x === b)); more(); });
+  // 滚动接近底部时自动加载下一页
+  el.addEventListener('scroll', () => { if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) more(); }, { passive: true });
+  cached('home', 30 * 60e3, () => nv('home')).then(d => {
+    const box = $('#rec', el); if (!box) return;
+    box.innerHTML = (d.fresh.length ? `<div class="sec">新书推荐</div><div class="hs">${d.fresh.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`).join('')}</div>` : '')
+      + (d.hot.length ? `<div class="sec">火爆连载</div><div class="hs">${d.hot.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div></a>`).join('')}</div>` : '');
+  }).catch(e => { const box = $('#rec', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:12px" onclick="render()">重试</button></div>`; });
+  more();
+  return () => { alive = false; };
 }
 
 /* ============ 搜索 ============ */
@@ -486,12 +561,14 @@ function ReadView(el, id, cid, done) {
     build(); fill();
   }
   // 动画：dir>0 翻到下一页，dir<0 回到上一页；f 为进度 0~1
-  const ease = t => 1 - Math.pow(1 - t, 3);
-  function setProg(dir, f) {
+    function setProg(dir, f, ms = 0) {
     const c = L.cu, t = dir > 0 ? L.nx : L.pr; if (!c || !t) return;
     const Wf = dim.Wf, a = S.pa;
-    t.style.visibility = 'visible'; c.style.transition = t.style.transition = 'none';
+    t.style.visibility = 'visible';
     const shC = $('.sh', c), shT = $('.sh', t);
+    // ms>0：交给浏览器的合成器跑 CSS 过渡（ProMotion 屏可到 120Hz）；拖动跟手时 ms=0，直接设值
+    const tr = ms ? `transform ${ms}ms cubic-bezier(.22,.7,.3,1)` : 'none', tro = ms ? `opacity ${ms}ms linear` : 'none';
+    c.style.transition = t.style.transition = tr; if (shC) shC.style.transition = tro; if (shT) shT.style.transition = tro;
     if (a === 'slide') {
       c.style.zIndex = t.style.zIndex = 2;
       c.style.transform = `translateX(${-dir * f * Wf}px)`; t.style.transform = `translateX(${dir * (1 - f) * Wf}px)`;
@@ -504,8 +581,8 @@ function ReadView(el, id, cid, done) {
     }
   }
   const tween = (dir, from, to, ms) => new Promise(res => {
-    const t0 = performance.now(), run = now => { const k = Math.min(1, (now - t0) / ms); setProg(dir, from + (to - from) * ease(k)); k < 1 ? requestAnimationFrame(run) : res(); };
-    requestAnimationFrame(run);
+    setProg(dir, from); void L.cu.offsetWidth;   // 先落到起点（无过渡），强制刷新样式后再设终点，过渡才会生效
+    setProg(dir, to, ms); setTimeout(res, ms + 30);
   });
   async function turn(dir, from = 0) {
     if (busy) return; busy = true;
@@ -514,7 +591,7 @@ function ReadView(el, id, cid, done) {
       if (n === undefined) { toast('正在加载下一章…', 1200); await ensure(pg.i + dir); n = nb(dir); }   // 还没准备好：等加载完
       if (!n) { toast(dir > 0 ? '已经是最新一章了' : '已经是第一页', 1400); rest(); return; }
       if (L[dir > 0 ? 'nx' : 'pr']?.querySelector('.ld')) build();
-      await tween(dir, from, 1, 280 - from * 120);
+      await tween(dir, from, 1, Math.round(300 - from * 130));
       const crossed = n.i !== pg.i; pg = n; tok++;
       if (crossed) { setChapUI(n.i); remember(book, { ci: n.i, t: Date.now(), total: book.chapters.length }); }
       build(); saveProg(); fill();
