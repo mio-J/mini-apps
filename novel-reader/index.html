@@ -105,6 +105,14 @@ a{color:inherit;text-decoration:none}
 .rd .bar.bot button svg{width:22px;height:22px}
 .rd .bar.bot button:disabled{opacity:.35}
 .rd .pg{position:absolute;right:10px;bottom:calc(var(--sb) + 8px);font-size:11px;color:var(--rdim);z-index:2;pointer-events:none}
+.rd .pgv{position:absolute;left:0;right:0;top:calc(var(--st) + 16px);bottom:calc(var(--sb) + 26px);overflow:hidden;perspective:1800px;touch-action:none;-webkit-user-select:none;user-select:none}
+.rd.paged .sc{display:none}.rd:not(.paged) .pgv{display:none}
+.rd .pl{position:absolute;inset:0;background:var(--rbg);will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform-origin:left center}
+.rd .pl .vp{position:absolute;top:0;overflow:hidden}
+.rd .pl .pc{column-gap:0;column-fill:auto}
+.rd .pl .sh{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.rd .pl.edge{box-shadow:0 0 28px rgba(0,0,0,.45)}
+.rd .pl .ld{position:absolute;inset:0;display:grid;place-items:center;color:var(--rdim);font-size:14px}
 .sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;animation:fd .2s both}
 @keyframes fd{from{opacity:0}}
 .sheet .pn{width:100%;max-height:78vh;background:#18221e;color:var(--fg);border-radius:18px 18px 0 0;padding:6px 0 calc(var(--sb) + 8px);display:flex;flex-direction:column;animation:up .25s both}
@@ -131,7 +139,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 1;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 2;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -142,7 +150,8 @@ const DEFAULT_PROXY = 'https://pica-proxy.2691501851.workers.dev';
 const S = {
   proxy: store.get('proxy', '') || (() => { try { return JSON.parse(localStorage.getItem('copy.proxy') || localStorage.getItem('pica.proxy') || 'null') || ''; } catch { return ''; } })(),   // 与漫画 App 共用同一个 Worker
   fs: store.get('fs', 19), lh: store.get('lh', 1.9), theme: store.get('theme', 'night'), serif: store.get('serif', false),
-  pad: store.get('pad', 20), tap: store.get('tap', 'zone'), wake: store.get('wake', true),
+  pad: store.get('pad', 20), tap: store.get('tap', 'zone'), wake: store.get('wake', true),   // wake: true 一直常亮 | 'm8' 8 分钟没操作后息屏 | false 跟随系统
+  rm: store.get('rm', 'scroll'), pa: store.get('pa', 'slide'),   // 阅读方式 scroll 滚动 | page 翻页；翻页动画 slide 平移 | cover 覆盖 | flip 仿真翻书
 };
 let toastT;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
@@ -371,52 +380,197 @@ function BookView(el, id, done) {
 /* ============ 阅读器 ============ */
 function ReadView(el, id, cid, done) {
   el.remove(); const rd = document.createElement('div'); app.appendChild(rd);
-  const theme = () => `rd t-${S.theme}${S.serif ? ' serif' : ''}`;
+  const theme = () => `rd t-${S.theme}${S.serif ? ' serif' : ''}${S.rm === 'page' ? ' paged' : ''}`;
   rd.className = theme();
-  rd.innerHTML = `<div class="sc" id="sc"><article id="art"><div class="spin"></div></article></div>
+  rd.innerHTML = `<div class="sc" id="sc"><article id="art"><div class="spin"></div></article></div><div class="pgv" id="pgv"></div>
     <div class="pg" id="pg"></div>
     <div class="bar top"><button class="ib" data-back>‹</button><b id="tt"></b></div>
     <div class="bar bot"><button id="pv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>上一章</button>
       <button id="tc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>目录</button>
       <button id="st"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19l5-14 5 14M6 14h6M17 9h3M18.5 9v10"/></svg>设置</button>
       <button id="nx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>下一章</button></div>`;
-  const sc = $('#sc', rd), art = $('#art', rd);
-  let book = null, idx = 0, alive = true, tok = 0, saveT = 0, wl = null;
-  const apply = () => { rd.className = theme() + (rd.classList.contains('menu') ? ' menu' : ''); rd.style.setProperty('--fs', S.fs + 'px'); rd.style.setProperty('--lh', S.lh); rd.style.setProperty('--pad', S.pad + 'px'); };
-  apply();
-  const lockWake = async () => { try { if (S.wake && 'wakeLock' in navigator) wl = await navigator.wakeLock.request('screen'); } catch {} };
-  lockWake();
-  const onVis = () => { if (!document.hidden) lockWake(); };
+  const sc = $('#sc', rd), art = $('#art', rd), pgv = $('#pgv', rd), pgEl = $('#pg', rd);
+  let book = null, idx = 0, alive = true, tok = 0, saveT = 0;
+
+  /* --- 屏幕常亮：一直 / 8 分钟没操作后松开（交给系统息屏） / 跟随系统 --- */
+  let wl = null, idleT = 0;
+  const wakeOn = async () => { if (S.wake === false || !('wakeLock' in navigator) || (wl && !wl.released)) return; try { wl = await navigator.wakeLock.request('screen'); } catch {} };
+  const wakeOff = () => { try { wl && wl.release(); } catch {} wl = null; };
+  const wakeSync = () => { clearTimeout(idleT); if (S.wake === false) return wakeOff(); wakeOn(); if (S.wake === 'm8') idleT = setTimeout(wakeOff, 8 * 60e3); };
+  const act = () => { if (S.wake === 'm8') wakeSync(); };
+  wakeSync();
+  rd.addEventListener('pointerdown', act, { passive: true }); sc.addEventListener('scroll', act, { passive: true });
+  const onVis = () => { if (!document.hidden) wakeSync(); };
   document.addEventListener('visibilitychange', onVis);
-  done(() => { alive = false; clearTimeout(saveT); saveProg(); document.removeEventListener('visibilitychange', onVis); try { wl && wl.release(); } catch {} rd.remove(); });
+  done(() => { alive = false; clearTimeout(saveT); clearTimeout(idleT); saveProg(); document.removeEventListener('visibilitychange', onVis); wakeOff(); rd.remove(); });
 
-  const ratio = () => { const m = sc.scrollHeight - sc.clientHeight; return m > 0 ? Math.min(1, sc.scrollTop / m) : 0; };
-  const saveProg = () => { if (book && Books.get(id)) touch(id, { ci: idx, cp: +ratio().toFixed(4), t: Date.now(), total: book.chapters.length }); };
-  sc.addEventListener('scroll', () => { clearTimeout(saveT); saveT = setTimeout(saveProg, 500); $('#pg', rd).textContent = Math.round(ratio() * 100) + '%'; }, { passive: true });
+  const css = () => { rd.style.setProperty('--fs', S.fs + 'px'); rd.style.setProperty('--lh', S.lh); rd.style.setProperty('--pad', S.pad + 'px'); };
+  const paged = () => S.rm === 'page';
+  const ratio = () => { if (paged()) { const n = pcnt.get(pg.i) || 1; return n > 1 ? pg.p / (n - 1) : 0; } const m = sc.scrollHeight - sc.clientHeight; return m > 0 ? Math.min(1, sc.scrollTop / m) : 0; };
+  const saveProg = () => { if (book && Books.get(id)) touch(id, { ci: paged() ? pg.i : idx, cp: +ratio().toFixed(4), t: Date.now(), total: book.chapters.length }); };
+  sc.addEventListener('scroll', () => { clearTimeout(saveT); saveT = setTimeout(saveProg, 500); pgEl.textContent = Math.round(ratio() * 100) + '%'; }, { passive: true });
+  const setChapUI = i => { const c = book.chapters[i]; idx = i; $('#tt', rd).textContent = c.t; $('#pv', rd).disabled = i <= 0; $('#nx', rd).disabled = i >= book.chapters.length - 1; history.replaceState(null, '', `#/r/${encodeURIComponent(id)}/${c.c}`); };
 
-  async function show(i, pos) {
-    const my = ++tok, c = book.chapters[i]; idx = i;
-    history.replaceState(null, '', `#/r/${encodeURIComponent(id)}/${c.c}`);
-    $('#tt', rd).textContent = c.t; $('#pv', rd).disabled = i <= 0; $('#nx', rd).disabled = i >= book.chapters.length - 1;
+  /* ================= 滚动模式 ================= */
+  async function showScroll(i, pos) {
+    const my = ++tok, c = book.chapters[i]; setChapUI(i);
     art.innerHTML = '<div class="spin"></div>';
     remember(book, { ci: i, cp: pos || 0, t: Date.now(), total: book.chapters.length });
     let d;
-    try { d = await getChap(id, c.c); } catch (e) { if (my !== tok || !alive) return; art.innerHTML = `<div class="end"><div class="hint" style="padding:30px 0">${esc(e.message)}</div><button class="btn pri" id="rt">重试</button></div>`; $('#rt', rd).onclick = () => show(i, pos); return; }
+    try { d = await getChap(id, c.c); } catch (e) { if (my !== tok || !alive) return; art.innerHTML = `<div class="end"><div class="hint" style="padding:30px 0">${esc(e.message)}</div><button class="btn pri" id="rt">重试</button></div>`; $('#rt', rd).onclick = () => showScroll(i, pos); return; }
     if (my !== tok || !alive) return;
     const last = i >= book.chapters.length - 1;
     art.innerHTML = `<h2>${esc(d.title || c.t)}</h2>${d.paras.map(p => `<p>${esc(p)}</p>`).join('')}
       <div class="end">${last ? '<div class="hint" style="padding:6px 0 18px">已经是最新一章了</div>' : '<button class="btn pri" id="en">下一章</button>'}${i > 0 ? '<button class="btn" id="ep">上一章</button>' : ''}<div class="hint">第 ${i + 1} / ${book.chapters.length} 章</div></div>`;
     sc.scrollTop = pos ? pos * (sc.scrollHeight - sc.clientHeight) : 0;
     const en = $('#en', rd); if (en) en.onclick = () => go(1); const ep = $('#ep', rd); if (ep) ep.onclick = () => go(-1);
-    $('#pg', rd).textContent = Math.round(ratio() * 100) + '%';
-    for (const k of [1, 2]) if (book.chapters[i + k]) getChap(id, book.chapters[i + k].c).catch(() => {});   // 预载后两章
+    pgEl.textContent = Math.round(ratio() * 100) + '%';
+    for (const k of [1, 2]) if (book.chapters[i + k]) getChap(id, book.chapters[i + k].c).catch(() => {});
   }
-  const go = d => { const n = idx + d; if (n < 0 || n >= book.chapters.length) return; show(n, 0); sc.scrollTop = 0; };
+
+  /* ================= 翻页模式 =================
+     每一页是一个"图层"：把整章文字用 CSS 分栏排成一列一页，用 translateX 取第 p 列。
+     前一页 / 当前页 / 下一页各一个图层，翻页动画就是对这几个图层做变换。 */
+  const mem = new Map(), pcnt = new Map();   // 章节正文 / 每章页数（字体、边距变化后清空重算）
+  let pg = { i: 0, p: 0 }, L = { pr: null, cu: null, nx: null }, busy = false, dim = null;
+  const getDim = () => { const r = pgv.getBoundingClientRect(), W = Math.max(120, Math.min(r.width - 2 * S.pad, 720)); return { Wf: r.width, W, H: Math.floor(r.height), left: (r.width - W) / 2 }; };
+  const chapHtml = i => { const d = mem.get(i), c = book.chapters[i]; return `<h2>${esc(d.title || c.t)}</h2>` + d.paras.map(p => `<p>${esc(p)}</p>`).join(''); };
+  function mkLayer(i, p, loading) {
+    const el = document.createElement('div'); el.className = 'pl';
+    if (loading || !mem.has(i)) { el.innerHTML = '<div class="ld">加载中…</div>'; return el; }
+    el.innerHTML = `<div class="vp" style="left:${dim.left}px;width:${dim.W}px;height:${dim.H}px"><div class="pc" style="width:${dim.W}px;height:${dim.H}px;column-width:${dim.W}px;transform:translateX(${-p * dim.W}px)">${chapHtml(i)}</div></div><div class="sh"></div>`;
+    return el;
+  }
+  function countPages(i) {
+    const m = mkLayer(i, 0); m.style.visibility = 'hidden'; pgv.appendChild(m);
+    const n = Math.max(1, Math.round($('.pc', m).scrollWidth / dim.W)); m.remove(); pcnt.set(i, n); return n;
+  }
+  async function ensure(i) {
+    if (i < 0 || i >= book.chapters.length) return false;
+    if (!mem.has(i)) { const d = await getChap(id, book.chapters[i].c); mem.set(i, d); }
+    if (!pcnt.has(i)) countPages(i);
+    return true;
+  }
+  const nb = dir => {   // 相邻页（不存在或没加载好返回 null / undefined）
+    const { i, p } = pg;
+    if (dir > 0) return p + 1 < pcnt.get(i) ? { i, p: p + 1 } : i + 1 < book.chapters.length ? (pcnt.has(i + 1) ? { i: i + 1, p: 0 } : undefined) : null;
+    return p > 0 ? { i, p: p - 1 } : i > 0 ? (pcnt.has(i - 1) ? { i: i - 1, p: pcnt.get(i - 1) - 1 } : undefined) : null;
+  };
+  const rest = () => {   // 静止状态：当前页居中显示，前后页收起
+    for (const k of ['pr', 'cu', 'nx']) { const e = L[k]; if (!e) continue; e.style.transition = ''; e.style.transform = k === 'cu' ? 'none' : 'translateX(0)'; e.style.visibility = k === 'cu' ? 'visible' : 'hidden'; e.style.zIndex = k === 'cu' ? 2 : 1; e.classList.remove('edge'); const sh = $('.sh', e); if (sh) sh.style.opacity = 0; }
+  };
+  function build() {
+    pgv.replaceChildren();
+    const n = nb(1), pv = nb(-1);
+    L.cu = mkLayer(pg.i, pg.p);
+    L.nx = n ? mkLayer(n.i, n.p) : n === undefined ? mkLayer(0, 0, true) : null;
+    L.pr = pv ? mkLayer(pv.i, pv.p) : pv === undefined ? mkLayer(0, 0, true) : null;
+    for (const k of ['pr', 'nx', 'cu']) if (L[k]) pgv.appendChild(L[k]);
+    rest(); pgInfo();
+  }
+  const pgInfo = () => { const n = pcnt.get(pg.i) || 1; pgEl.textContent = `${pg.p + 1}/${n} · 第 ${pg.i + 1} 章`; };
+  async function fill() {   // 后台把前后章节准备好，再补上对应图层
+    const my = tok;
+    try { await Promise.all([ensure(pg.i + 1), ensure(pg.i - 1)]); } catch {}
+    if (my !== tok || !alive || !paged() || busy) return;
+    if ((nb(1) && L.nx?.querySelector('.ld')) || (nb(-1) && L.pr?.querySelector('.ld')) || (!L.nx && nb(1)) || (!L.pr && nb(-1))) build();
+    ensure(pg.i + 2).catch(() => {});
+  }
+  async function showPaged(i, pos, lastPage) {
+    const my = ++tok; setChapUI(i); dim = getDim();
+    pgv.innerHTML = '<div class="spin"></div>';
+    try { await ensure(i); } catch (e) { if (my !== tok || !alive) return; pgv.innerHTML = `<div class="end" style="padding-top:30vh"><div class="hint" style="padding:0 0 18px">${esc(e.message)}</div><button class="btn pri" id="rt" style="width:70%">重试</button></div>`; $('#rt', rd).onclick = () => showPaged(i, pos, lastPage); return; }
+    if (my !== tok || !alive) return;
+    const n = pcnt.get(i); pg = { i, p: lastPage ? n - 1 : n > 1 ? Math.round((pos || 0) * (n - 1)) : 0 };
+    remember(book, { ci: i, cp: +ratio().toFixed(4), t: Date.now(), total: book.chapters.length });
+    build(); fill();
+  }
+  // 动画：dir>0 翻到下一页，dir<0 回到上一页；f 为进度 0~1
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  function setProg(dir, f) {
+    const c = L.cu, t = dir > 0 ? L.nx : L.pr; if (!c || !t) return;
+    const Wf = dim.Wf, a = S.pa;
+    t.style.visibility = 'visible'; c.style.transition = t.style.transition = 'none';
+    const shC = $('.sh', c), shT = $('.sh', t);
+    if (a === 'slide') {
+      c.style.zIndex = t.style.zIndex = 2;
+      c.style.transform = `translateX(${-dir * f * Wf}px)`; t.style.transform = `translateX(${dir * (1 - f) * Wf}px)`;
+    } else if (a === 'cover') {
+      if (dir > 0) { t.style.zIndex = 1; c.style.zIndex = 3; t.style.transform = 'none'; c.style.transform = `translateX(${-f * Wf}px)`; c.classList.add('edge'); if (shT) shT.style.opacity = (1 - f) * .35; }
+      else { c.style.zIndex = 1; t.style.zIndex = 3; c.style.transform = 'none'; t.style.transform = `translateX(${-(1 - f) * Wf}px)`; t.classList.add('edge'); if (shC) shC.style.opacity = f * .35; }
+    } else {   // flip：仿真翻书，以左侧书脊为轴转动
+      if (dir > 0) { t.style.zIndex = 1; c.style.zIndex = 3; t.style.transform = 'none'; c.style.transform = `rotateY(${-f * 180}deg)`; c.classList.add('edge'); if (shC) shC.style.opacity = Math.min(.55, f * .7); if (shT) shT.style.opacity = (1 - f) * .45; }
+      else { c.style.zIndex = 1; t.style.zIndex = 3; c.style.transform = 'none'; t.style.transform = `rotateY(${-(1 - f) * 180}deg)`; t.classList.add('edge'); if (shT) shT.style.opacity = Math.min(.55, (1 - f) * .7); if (shC) shC.style.opacity = f * .45; }
+    }
+  }
+  const tween = (dir, from, to, ms) => new Promise(res => {
+    const t0 = performance.now(), run = now => { const k = Math.min(1, (now - t0) / ms); setProg(dir, from + (to - from) * ease(k)); k < 1 ? requestAnimationFrame(run) : res(); };
+    requestAnimationFrame(run);
+  });
+  async function turn(dir, from = 0) {
+    if (busy) return; busy = true;
+    try {
+      let n = nb(dir);
+      if (n === undefined) { toast('正在加载下一章…', 1200); await ensure(pg.i + dir); n = nb(dir); }   // 还没准备好：等加载完
+      if (!n) { toast(dir > 0 ? '已经是最新一章了' : '已经是第一页', 1400); rest(); return; }
+      if (L[dir > 0 ? 'nx' : 'pr']?.querySelector('.ld')) build();
+      await tween(dir, from, 1, 280 - from * 120);
+      const crossed = n.i !== pg.i; pg = n; tok++;
+      if (crossed) { setChapUI(n.i); remember(book, { ci: n.i, t: Date.now(), total: book.chapters.length }); }
+      build(); saveProg(); fill();
+    } catch (e) { toast(e.message || '翻页失败'); rest(); }
+    finally { busy = false; }
+  }
+  // 手势：跟手拖动，松手后按距离/速度决定翻过去还是弹回；轻点按区域翻页或呼出菜单
+  let g = null;
+  pgv.addEventListener('pointerdown', e => { if (busy || !book) return; g = { x: e.clientX, y: e.clientY, t: performance.now(), dir: 0, f: 0, lx: e.clientX, lt: performance.now(), v: 0, moved: false }; pgv.setPointerCapture(e.pointerId); });
+  pgv.addEventListener('pointermove', e => {
+    if (!g) return; const dx = e.clientX - g.x;
+    if (!g.moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - g.y)) g.moved = true;
+    if (!g.moved) return;
+    const now = performance.now(); g.v = (e.clientX - g.lx) / Math.max(1, now - g.lt); g.lx = e.clientX; g.lt = now;
+    const dir = dx < 0 ? 1 : -1;
+    if (dir !== g.dir) { if (g.dir) rest(); g.dir = dir; if (nb(dir) === undefined) ensure(pg.i + dir).then(() => { if (g && alive && paged()) build(); }).catch(() => {}); }
+    g.can = !!nb(dir); g.f = Math.min(1, Math.abs(dx) / dim.Wf) * (g.can ? 1 : .08);
+    if (g.can) setProg(dir, g.f); else { L.cu.style.transition = 'none'; L.cu.style.transform = `translateX(${dx * .12}px)`; }
+  });
+  const end = e => {
+    if (!g) return; const s = g; g = null;
+    if (!s.moved) {   // 轻点
+      rest(); const x = e.clientX / innerWidth;
+      if (rd.classList.contains('menu')) { rd.classList.remove('menu'); return; }
+      if (S.tap === 'zone' && x < .3) turn(-1); else if (S.tap === 'zone' && x > .7) turn(1); else rd.classList.add('menu');
+      return;
+    }
+    if (!s.can) { L.cu.style.transition = 'transform .25s'; L.cu.style.transform = 'none'; return; }
+    const go = s.f > .28 || (Math.abs(s.v) > .5 && Math.sign(-s.v) === s.dir);
+    if (go) turn(s.dir, s.f); else { busy = true; tween(s.dir, s.f, 0, 220).then(() => { busy = false; rest(); }); }
+  };
+  pgv.addEventListener('pointerup', end); pgv.addEventListener('pointercancel', e => { if (g) { g = null; rest(); } });
+  new ResizeObserver(() => {   // 屏幕旋转/窗口大小真的变了才重新排版（容器从隐藏变可见时尺寸与 dim 一致，不处理）
+    if (!paged() || !book || !alive || busy || !dim || !pgv.clientHeight) return;
+    if (Math.abs(dim.Wf - pgv.clientWidth) < 2 && Math.abs(dim.H - pgv.clientHeight) < 2) return;
+    const r = ratio(); pcnt.clear(); showPaged(pg.i, r);
+  }).observe(pgv);
+
+  /* ================= 公共 ================= */
+  const show = (i, pos, lastPage) => paged() ? showPaged(i, pos, lastPage) : showScroll(i, pos);
+  const go = d => { const n = idx + d; if (n < 0 || n >= book.chapters.length) return; show(n, 0); if (!paged()) sc.scrollTop = 0; };
   $('#pv', rd).onclick = () => go(-1); $('#nx', rd).onclick = () => go(1);
   $('#tc', rd).onclick = () => openToc(book, idx, i => show(i, 0));
+  // 设置变化：换阅读方式/字体/边距要按当前阅读位置重新排版
+  let shown = S.rm;   // 当前画面实际使用的阅读方式
+  const ratioOf = mode => { if (mode === 'page') { const n = pcnt.get(pg.i) || 1; return n > 1 ? pg.p / (n - 1) : 0; } const m = sc.scrollHeight - sc.clientHeight; return m > 0 ? Math.min(1, sc.scrollTop / m) : 0; };
+  const apply = key => {
+    const r = ratioOf(shown);   // 先按旧方式取阅读位置，再切换显示
+    css(); const was = rd.classList.contains('menu'); rd.className = theme() + (was ? ' menu' : '');
+    if (key === 'wake') wakeSync();
+    if (!book || !['rm', 'fs', 'lh', 'pad', 'serif'].includes(key)) return;
+    shown = S.rm; pcnt.clear(); tok++; show(idx, r);
+  };
+  css();
   $('#st', rd).onclick = () => { rd.classList.remove('menu'); openReaderSettings(apply); };
-
-  // 点击：中间呼出菜单；上/下三分之一翻页（可在设置里改成"只呼出菜单"）
+  // 滚动模式的点击：中间呼出菜单；上/下三分之一翻页
   sc.addEventListener('click', e => {
     if (e.target.closest('button,a')) return;
     if (rd.classList.contains('menu')) { rd.classList.remove('menu'); return; }
@@ -442,18 +596,21 @@ function ReadView(el, id, cid, done) {
 function openReaderSettings(apply) {
   const opts = (key, list) => list.map(([v, n]) => `<button data-k="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${n}</button>`).join('');
   const THEMES = [['night', '#0f1315'], ['black', '#000'], ['sepia', '#f2e6cb'], ['day', '#fafafa'], ['green', '#cfe6d2']];
-  const html = () => `<div class="row"><span>字号</span><input type="range" min="14" max="30" step="1" value="${S.fs}" data-r="fs"><b style="width:30px;text-align:right">${S.fs}</b></div>
+  const html = () => `<div class="row"><span>方式</span><div class="opts">${opts('rm', [['scroll', '上下滚动'], ['page', '左右翻页']])}</div></div>
+    ${S.rm === 'page' ? `<div class="row"><span>动画</span><div class="opts">${opts('pa', [['slide', '平移'], ['cover', '覆盖'], ['flip', '仿真翻书']])}</div></div>` : ''}
+    <div class="row"><span>字号</span><input type="range" min="14" max="30" step="1" value="${S.fs}" data-r="fs"><b style="width:30px;text-align:right">${S.fs}</b></div>
     <div class="row"><span>行距</span><input type="range" min="1.4" max="2.6" step="0.1" value="${S.lh}" data-r="lh"><b style="width:30px;text-align:right">${S.lh}</b></div>
     <div class="row"><span>边距</span><input type="range" min="8" max="44" step="2" value="${S.pad}" data-r="pad"><b style="width:30px;text-align:right">${S.pad}</b></div>
     <div class="row"><span>背景</span><div class="opts">${THEMES.map(([k, c]) => `<button class="sw${S.theme === k ? ' on' : ''}" data-k="theme" data-v="${k}" style="background:${c}"></button>`).join('')}</div></div>
     <div class="row"><span>字体</span><div class="opts">${opts('serif', [[false, '黑体'], [true, '宋体']])}</div></div>
-    <div class="row"><span>点击</span><div class="opts">${opts('tap', [['zone', '上下翻页'], ['menu', '只呼出菜单']])}</div></div>
-    <div class="row"><span>常亮</span><div class="opts">${opts('wake', [[true, '阅读时不熄屏'], [false, '跟随系统']])}</div></div>`;
+    <div class="row"><span>点击</span><div class="opts">${opts('tap', [['zone', '左右/上下翻页'], ['menu', '只呼出菜单']])}</div></div>
+    <div class="row"><span>亮屏</span><div class="opts">${opts('wake', [[true, '一直常亮'], ['m8', '8分钟后息屏'], [false, '跟随系统']])}</div></div>`;
   openSheet('阅读设置', html(), sh => {
     const bd = $('.bd', sh);
-    const redraw = () => { bd.innerHTML = html(); };
-    bd.addEventListener('input', e => { const k = e.target.dataset.r; if (!k) return; S[k] = +e.target.value; store.set(k, S[k]); e.target.nextElementSibling.textContent = S[k]; apply(); });
-    bd.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : v; S[k] = v; store.set(k, v); redraw(); apply(); });
+    // 滑块拖动时只更新数字，松手后才重新排版（翻页模式排版较重）
+    bd.addEventListener('input', e => { const k = e.target.dataset.r; if (!k) return; S[k] = +e.target.value; store.set(k, S[k]); e.target.nextElementSibling.textContent = S[k]; });
+    bd.addEventListener('change', e => { const k = e.target.dataset.r; if (k) apply(k); });
+    bd.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : v; S[k] = v; store.set(k, v); bd.innerHTML = html(); apply(k); });
   });
 }
 
@@ -464,13 +621,13 @@ function MeView(el) {
   el.innerHTML = `${topbar('我的', false)}
     <div class="sec">设置</div>
     <div class="set"><label>代理地址<input class="input" id="px" placeholder="${esc(DEFAULT_PROXY)}" value="${esc(S.proxy)}"></label>
-      <label>阅读时保持亮屏<select id="wk"><option value="1">开</option><option value="0">关</option></select></label></div>
+      <label>阅读时亮屏<select id="wk"><option value="1">一直常亮</option><option value="m8">8分钟后息屏</option><option value="0">跟随系统</option></select></label></div>
     <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
     <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>
     <p class="hint" style="padding:0 20px 8px">书源是飘天文学（piaotia.com）。页面是 GBK 编码、浏览器不能直接读取，所以经过和漫画 App 共用的 Cloudflare Worker（项目里的 <b>pica-reader/worker.js</b>）里的通用代理 <b>/_p</b> 抓取，解析在本页完成；以后换书源只改本应用，不用再动 Worker。Worker 只需要部署一次最新版。</p>
     <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')}</p>${tabbar('#/me')}`;
-  $('#wk', el).value = S.wake ? '1' : '0';
-  $('#wk', el).onchange = e => { S.wake = e.target.value === '1'; store.set('wake', S.wake); };
+  $('#wk', el).value = S.wake === true ? '1' : S.wake === 'm8' ? 'm8' : '0';
+  $('#wk', el).onchange = e => { S.wake = e.target.value === '1' ? true : e.target.value === 'm8' ? 'm8' : false; store.set('wake', S.wake); };
   $('#px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
   $('#ck', el).onclick = async () => {
     const s = $('#cs', el); s.textContent = '检测中…';
