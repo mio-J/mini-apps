@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 3;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 4;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -170,6 +170,20 @@ const proxyBase = () => (S.proxy || DEFAULT_PROXY).replace(/\/+$/, '');
 // 这样以后换书源/加站点只需要改这里，不用动 Worker。
 class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
 const NV = 'https://www.piaotia.com';
+// 大陆专用站点（笔趣阁）：经过放在大陆服务器上的 cnproxy 转发。地址和密钥由用户在「我的」里填写，不写进代码。
+const CN = { get url() { return String(store.get('cnurl', '')).trim().replace(/\/+$/, ''); }, get key() { return String(store.get('cnkey', '')).trim(); } };
+const cnUrl = (u, ref) => `${CN.url}/p?${new URLSearchParams({ url: u, k: CN.key, ...(ref && { ref }) })}`;
+const cnImg = u => u && CN.url ? cnUrl(u, QH + '/') : '';   // 图片也只有大陆能取，同样走代理
+async function pxCn(url, { cs = 'utf-8', timeout = 25000 } = {}) {
+  if (!CN.url || !CN.key) throw new ApiError('还没设置笔趣阁代理：请到「我的」里填写代理地址和密钥', 'cfg');
+  let r;
+  try { r = await fetch(cnUrl(url, QH + '/'), { signal: AbortSignal.timeout(timeout) }); }
+  catch (e) { throw new ApiError(e.name === 'TimeoutError' ? '代理超时：确认手机已开启 Tailscale' : '连不上大陆代理：确认手机已开启 Tailscale，地址是否正确', 'net'); }
+  if (!r.ok) { const d = await r.json().catch(() => null); throw new ApiError(d?.error || '代理返回 ' + r.status, 'src'); }
+  const html = new TextDecoder(cs).decode(await r.arrayBuffer());
+  if (/WAF\/VERIFY|CAPTCHA/i.test(r.headers.get('x-final-url') || '')) throw new ApiError('站点要求人机验证，无法自动访问这个页面', 'src');
+  return { url: r.headers.get('x-final-url') || url, html };
+}
 async function px(url, { cs = '', enc = '', timeout = 25000 } = {}) {
   const qs = new URLSearchParams({ url, ...(cs && { cs }), ...(enc && { enc }) });
   let r;
@@ -200,7 +214,7 @@ const rowsOf = html => {   // 搜索结果与排行榜共用的表格行
   }
   return list;
 };
-const SRC = {
+const PT = {
   async rank({ sort, page = 1 }) {
     // 榜单：toplist.php?sort=…；分类：booksort{编号}/0/{页}.html（c 表示全部文章）
     const url = /^c\d?$/.test(sort) ? `${NV}/booksort${sort.slice(1)}/0/${page}.html` : `${NV}/modules/article/toplist.php?sort=${sort}&page=${page}`;
@@ -241,6 +255,51 @@ const SRC = {
     const paras = decodeEnt(html.slice(b, html.indexOf('</div>', b)).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ')).split('\n').map(x => x.trim()).filter(Boolean);
     return { title, paras };
   },
+};
+// ---- 笔趣阁（只对大陆开放，经 cnproxy）。id 以 q 开头以区别于飘天的纯数字 id。搜索有人机验证，不支持。----
+const QH = 'https://www.bqg99.cc';
+const qid = id => String(id).replace(/^q/, '');
+const qBooks = html => {   // 一段 HTML 里的书：先取带封面的条目，再取书名链接（榜单/列表）
+  const out = [], seen = new Set(), add = b => { if (!seen.has(b.id)) { seen.add(b.id); out.push(b); } };
+  for (const m of html.matchAll(/<div class="item">[\s\S]*?<a href="\/book\/(\d+)\/"[^>]*><img src="([^"]*)" alt="([^"]*)"[\s\S]*?<dt><span>([^<]*)<\/span>[\s\S]*?<dd>([\s\S]*?)<\/dd>/g))
+    add({ id: 'q' + m[1], title: plain(m[3]), author: plain(m[4]), intro: plain(m[5]).replace(/\s*\.{2,}$|…$/, '…'), cover: cnImg(m[2]) });
+  for (const li of html.match(/<li[^>]*>[\s\S]*?<\/li>/g) || []) {   // 榜单 / 分类列表：每行取书名链接（/book/ID/），作者或分类取行内最后一个文字块
+    const m = li.match(/<a href="\/book\/(\d+)\/"[^>]*>([^<]+)<\/a>/); if (!m) continue;
+    const spans = [...li.matchAll(/<span class="(?:s\d|rate)">(?:<a[^>]*>)?([^<]*)/g)].map(x => x[1].trim()).filter(Boolean);
+    add({ id: 'q' + m[1], title: plain(m[2]), author: plain(spans.length > 1 ? spans[spans.length - 1] : spans[0] && !/^\[/.test(spans[0]) ? spans[0] : ''), cover: '' });
+  }
+  return out;
+};
+const qSections = (html, headName = '热门推荐') => {   // 第一个 <h2> 之前的是带封面的推荐区块；其余按 <h2> 分栏目
+  const parts = html.split(/<h2>/), out = [];
+  const head = qBooks(parts[0]); if (head.length) out.push({ name: headName, books: head });
+  for (const x of parts.slice(1)) { const books = qBooks(x); if (books.length) out.push({ name: plain(x.slice(0, x.indexOf('</h2>'))), books }); }
+  return out;
+};
+const QQ = {
+  async home() { const { html } = await pxCn(QH + '/'); return { sections: qSections(html) }; },
+  async cat({ slug }) { const { html } = await pxCn(`${QH}/${slug}/`); return { sections: qSections(html) }; },
+  async rank() { const { html } = await pxCn(QH + '/rank.html'); return { sections: qSections(html) }; },
+  async book({ id }) {
+    const { html } = await pxCn(`${QH}/book/${qid(id)}/`);
+    const sm = n => (html.match(new RegExp(n + '：([^<]*)<')) || [])[1]?.trim() || '';
+    const chapters = [...html.matchAll(/<dd><a href\s*="\/book\/\d+\/(\d+)\.html">([^<]*)<\/a><\/dd>/g)].map(m => ({ c: m[1], t: plain(m[2]) }));
+    return { id: String(id), title: plain((html.match(/<h1>([^<]*)<\/h1>/) || [])[1] || ''), author: sm('作者'), type: sm('分类'), status: sm('状态'), updated: sm('更新时间'), words: sm('字数') ? sm('字数') + '字' : '',
+      intro: plain(((html.match(/<div class="intro"><span>简介：<\/span>([\s\S]*?)<\/div>/) || [])[1] || '')), cover: cnImg((html.match(/<img src="([^"]*bookimages[^"]*)"/) || [])[1]), chapters };
+  },
+  async chap({ id, c }) {
+    const { html } = await pxCn(`${QH}/book/${qid(id)}/${c}.html`);
+    const i = html.indexOf('id="content"'); if (i < 0) throw new ApiError('没有解析到正文（站点页面可能改版了）', 'src');
+    const body = html.slice(html.indexOf('>', i) + 1, html.indexOf('</div>', i));
+    const paras = decodeEnt(body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ')).split('\n').map(x => x.trim()).filter(x => x && !/请记住本书首发域名|手机版更新最快网址|bgq99\.cc|bqg99\.cc/.test(x));
+    return { title: plain((html.match(/<h1>([^<]*)<\/h1>/) || [])[1] || ''), paras };
+  },
+};
+const isQ = id => /^q/.test(String(id));
+const SRC = {
+  rank: a => PT.rank(a), home: a => PT.home(a), search: a => PT.search(a),
+  book: a => (isQ(a.id) ? QQ.book(a) : PT.book(a)), chap: a => (isQ(a.id) ? QQ.chap(a) : PT.chap(a)),
+  qhome: a => QQ.home(a), qcat: a => QQ.cat(a), qrank: a => QQ.rank(a),
 };
 const nv = (route, params = {}) => SRC[route](params);
 const DB = (() => {
@@ -293,7 +352,7 @@ function remember(meta, patch = {}) {
 const unread = b => b.total ? Math.max(0, b.total - 1 - (b.ci || 0)) : 0;
 
 /* ============ 通用部件 ============ */
-const coverHtml = (b) => `<div class="cv"><div class="ph">${esc((b.title || '').slice(0, 10))}</div><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(b.cover)}" onload="this.classList.add('ok')" onerror="this.remove()"></div>`;
+const coverHtml = (b) => `<div class="cv"><div class="ph">${esc((b.title || '').slice(0, 10))}</div>${b.cover ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(b.cover)}" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</div>`;
 const topbar = (title, back = true, extra = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${extra}</div>`;
 const TABS = [
   ['#/', '书架', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h12"/></svg>'],
@@ -372,16 +431,42 @@ function HomeView(el) {
 /* ============ 发现：推荐 + 排行榜 ============ */
 const RANKS = [['allvisit', '总榜'], ['monthvisit', '月榜'], ['weekvisit', '周榜'], ['dayvisit', '日榜'], ['monthvote', '推荐榜'], ['goodnum', '收藏榜'], ['postdate', '新书'], ['lastupdate', '最近更新'], ['size', '字数']];
 const CATS = [['c', '全部'], ['c1', '玄幻魔法'], ['c2', '武侠修真'], ['c3', '都市言情'], ['c4', '历史军事'], ['c5', '网游竞技'], ['c6', '科幻小说'], ['c7', '恐怖灵异'], ['c8', '同人漫画'], ['c9', '其他类型']];
+const QCATS = [['xuanhuan', '玄幻'], ['wuxia', '武侠'], ['dushi', '都市'], ['lishi', '历史'], ['wangyou', '网游'], ['kehuan', '科幻'], ['mm', '女生'], ['quanben', '全本']];
+const srcChips = cur => `<div class="chips" style="padding-bottom:10px"><button class="chip${cur !== 'q' ? ' on' : ''}" data-src="p">飘天文学</button><button class="chip${cur === 'q' ? ' on' : ''}" data-src="q">笔趣阁（需大陆代理）</button></div>`;
+function bindSrc(el) { el.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { store.set('src', b.dataset.src); location.hash = '#/d'; render(); }); }
+// 笔趣阁：首页推荐 / 分类 / 榜单（它的搜索有人机验证，所以只做浏览）
+function DiscoverQ(el, mode) {
+  el.classList.add('tabv');
+  const cur = QCATS.some(c => c[0] === mode) ? mode : mode === 'rank' ? 'rank' : '';
+  el.innerHTML = `${topbar('发现', false)}${srcChips('q')}
+    <div class="chips" id="qk"><button class="chip${!cur ? ' on' : ''}" data-m="">推荐</button>${QCATS.map(([k, n]) => `<button class="chip${cur === k ? ' on' : ''}" data-m="${k}">${n}</button>`).join('')}<button class="chip${cur === 'rank' ? ' on' : ''}" data-m="rank">榜单</button></div>
+    <div id="qb"><div class="spin"></div></div>${tabbar('#/d')}`;
+  bindSrc(el);
+  el.querySelectorAll('#qk .chip').forEach(b => b.onclick = () => { location.hash = '#/d/' + b.dataset.m; });
+  const card = b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`;
+  const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span><div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)}</div></div></a>`;
+  const load = cur === 'rank' ? () => nv('qrank') : cur ? () => nv('qcat', { slug: cur }) : () => nv('qhome');
+  cached('q:' + (cur || 'home'), 30 * 60e3, load).then(d => {
+    const box = $('#qb', el); if (!box) return;
+    box.innerHTML = d.sections.map(sec => {
+      const withCover = sec.books.some(b => b.cover);
+      return `<div class="sec">${esc(sec.name)}</div>` + (withCover ? `<div class="hs">${sec.books.filter(b => b.cover).map(card).join('')}</div>` : '') +
+        (sec.books.some(b => !b.cover) ? `<div>${sec.books.filter(b => !b.cover).map(row).join('')}</div>` : '');
+    }).join('') || '<div class="empty">这个栏目暂时没有内容</div>';
+  }).catch(e => { const box = $('#qb', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:12px" onclick="render()">重试</button>${e.code === 'cfg' ? '<br><a class="btn pri" style="display:inline-block;margin-top:10px" href="#/me">去设置</a>' : ''}</div>`; });
+}
 function DiscoverView(el, sort) {
+  if (store.get('src', 'p') === 'q') return DiscoverQ(el, sort);
   el.classList.add('tabv');
   sort = [...RANKS, ...CATS].some(r => r[0] === sort) ? sort : 'allvisit';
-  el.innerHTML = `${topbar('发现', false)}
+  el.innerHTML = `${topbar('发现', false)}${srcChips('p')}
     <div id="rec"><div class="spin"></div></div>
     <div class="sec">分类</div>
     <div class="chips" id="ck">${CATS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
     <div class="sec">排行榜</div>
     <div class="chips" id="rk">${RANKS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
     <div id="rl"></div><div class="empty" id="mr" style="padding:18px"></div>${tabbar('#/d')}`;
+  bindSrc(el);
   let page = 0, loading = false, ended = false, alive = true;
   const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span>${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)} · ${esc(b.status)} · ${esc(b.words)}</div><div class="m">最新：<em>${esc(b.latest)}</em></div></div></a>`;
   const more = async () => {
@@ -699,13 +784,23 @@ function MeView(el) {
     <div class="sec">设置</div>
     <div class="set"><label>代理地址<input class="input" id="px" placeholder="${esc(DEFAULT_PROXY)}" value="${esc(S.proxy)}"></label>
       <label>阅读时亮屏<select id="wk"><option value="1">一直常亮</option><option value="m8">8分钟后息屏</option><option value="0">跟随系统</option></select></label></div>
-    <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
+    <div class="sec">笔趣阁（需要大陆代理）</div>
+    <div class="set"><label>代理地址<input class="input" id="cu" placeholder="https://…ts.net:8443" value="${esc(CN.url)}"></label>
+      <label>密钥<input class="input" id="ckey" type="password" placeholder="服务器上的访问密钥" value="${esc(CN.key)}"></label></div>
+    <div style="padding:10px 16px 0"><button class="btn" id="cck" style="width:100%">检测大陆代理</button><p class="hint" id="ccs" style="margin:10px 2px 0"></p></div>
+    <div style="padding:14px 16px"><button class="btn" id="ck" style="width:100%">检测飘天代理是否可用</button><p class="hint" id="cs" style="margin:10px 2px 0"></p></div>
     <div style="padding:0 16px 14px"><button class="btn" id="cc" style="width:100%">清除章节缓存</button></div>
     <p class="hint" style="padding:0 20px 8px">书源是飘天文学（piaotia.com）。页面是 GBK 编码、浏览器不能直接读取，所以经过和漫画 App 共用的 Cloudflare Worker（项目里的 <b>pica-reader/worker.js</b>）里的通用代理 <b>/_p</b> 抓取，解析在本页完成；以后换书源只改本应用，不用再动 Worker。Worker 只需要部署一次最新版。</p>
     <p class="hint" style="padding:0 20px 24px">书架与阅读进度只保存在本机浏览器里（共 ${cnt} 本）。<br>v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')}</p>${tabbar('#/me')}`;
   $('#wk', el).value = S.wake === true ? '1' : S.wake === 'm8' ? 'm8' : '0';
   $('#wk', el).onchange = e => { S.wake = e.target.value === '1' ? true : e.target.value === 'm8' ? 'm8' : false; store.set('wake', S.wake); };
   $('#px', el).onchange = e => { S.proxy = e.target.value.trim(); store.set('proxy', S.proxy); toast('代理地址已保存'); };
+  $('#cu', el).onchange = e => { store.set('cnurl', e.target.value.trim()); toast('已保存'); };
+  $('#ckey', el).onchange = e => { store.set('cnkey', e.target.value.trim()); toast('已保存'); };
+  $('#cck', el).onclick = async () => {
+    const s = $('#ccs', el); s.textContent = '检测中…';
+    try { const d = await QQ.home(); s.textContent = `✅ 大陆代理可用，取到 ${d.sections.length} 个推荐栏目`; } catch (e) { s.textContent = '❌ ' + e.message; }
+  };
   $('#ck', el).onclick = async () => {
     const s = $('#cs', el); s.textContent = '检测中…';
     try { await nv('search', { q: '牧神记' }); s.textContent = '✅ 代理可用，书源可以访问'; } catch (e) { s.textContent = (e.code === 'proxy' ? '❌ ' : '⚠️ ') + e.message; }
