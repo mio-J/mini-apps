@@ -321,7 +321,8 @@ async function openUsage(pid){
   // 面板打开期间每 3 秒刷新一次
   while(live){await sleep(3000);if(!live)break;try{const r=await api('/api/screen?pid='+pid);render(r.lines)}catch{}}
 }
-function showChat(pid,name,dir='fwd'){
+function showChat(pid,name,dir='fwd',noPush=false){
+  if(!noPush&&!(history.state&&history.state.v==='chat'&&history.state.pid===pid))history.pushState({v:'chat',pid,name},'');
   stop();cur=pid;let stuck=true,first=true,cards={},seen=new Set(),sug='',prm=null,resBuf={},pq=[],oldest=0,done=true,loading=false,total=1;
   const el=go(`<div class="bar"><button class="ib" id="bk">‹ 返回</button><h1><span class="dot" id="sd"></span><span class="tt" id="tt" title="点一下跳到上一条我发的消息">${esc(name)}</span></h1><button class="ib ic" id="st" aria-label="设置"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column"><div class="chat" id="ch"><div class="zw" id="zw"><div class="inner" id="inn"><div class="top" id="tp"></div><div id="ms"></div><div class="typing" id="ty"><i></i><i></i><i></i>Claude 正在工作…</div></div></div></div><div class="sbar" id="sb"><i id="sbt"></i></div><button class="fab" id="dn">↓</button></div>
@@ -329,7 +330,7 @@ function showChat(pid,name,dir='fwd'){
   <div class="in"><button class="kb" id="kb" aria-label="快捷键"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button><div class="box"><textarea id="tx" rows="1" placeholder="发消息…" enterkeyhint="enter" autocomplete="off"></textarea><button class="go" id="gs" aria-label="发送"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button></div></div></div>`,dir);
   const ch=$('#ch',el),tp=$('#tp',el),ms=$('#ms',el),ty=$('#ty',el),dn=$('#dn',el),pc=$('#pc',el);
   $('#st',el).onclick=openSettings;
-  $('#bk',el).onclick=()=>showList('back');
+  $('#bk',el).onclick=goBack;
   const inn=$('#inn',el),zw=$('#zw',el),sb=$('#sb',el),sbt=$('#sbt',el);
   const wide=()=>S.w==='wide',Z=()=>wide()?S.z:1;
   function sizeWrap(){if(wide()){zw.style.width=WIDE*S.z+'px';zw.style.height=inn.offsetHeight*S.z+'px';inn.style.transform=`scale(${S.z})`}
@@ -433,7 +434,7 @@ function showChat(pid,name,dir='fwd'){
       else{const em=$('.empty',ms);if(em)em.remove();bottom(true)}});
     es.addEventListener('status',e=>setBusy(JSON.parse(e.data).s==='busy'));
     es.addEventListener('ui',e=>{const u=JSON.parse(e.data);renderPrompt(u.prompt);sug=u.suggest||'';syncPH()});
-    es.addEventListener('end',()=>{es.close();es=null;toast('这个窗口已关闭');setTimeout(()=>cur===pid&&showList('back'),1200)});
+    es.addEventListener('end',()=>{es.close();es=null;toast('这个窗口已关闭');setTimeout(()=>cur===pid&&goBack(),1200)});
     es.onerror=()=>{if(es){es.close();es=null}setTimeout(connect,1200)};
   }
   connect();
@@ -447,6 +448,16 @@ function showChat(pid,name,dir='fwd'){
   tx.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(S.enter==='send'||matchMedia('(hover:hover)').matches)){e.preventDefault();gs.click()}});
   ks.onclick=async e=>{const b=e.target.closest('button');if(!b)return;vib(8);if(b.dataset.k==='usage')return openUsage(pid);try{await api('/api/key',{pid,key:b.dataset.k})}catch(x){toast(x.message)}};
 }
+
+/* ---- 返回：用浏览器历史实现，iPhone 上从左边缘向右滑就是系统自带的侧滑返回 ---- */
+history.replaceState({v:'list'},'');
+let viaBtn=false;
+function goBack(){if(history.state&&history.state.v==='chat'){viaBtn=true;history.back()}else showList('back')}
+addEventListener('popstate',e=>{
+  const st=e.state,anim=viaBtn?'back':'none';viaBtn=false;   // 按钮返回用我们的动画；侧滑返回系统已经有动画，不再叠加
+  if(st&&st.v==='chat'){if(cur!==st.pid)showChat(st.pid,st.name,'none',true)}
+  else if(cur!==null)showList(anim);
+});
 
 showList('none');
 </script></body></html>
