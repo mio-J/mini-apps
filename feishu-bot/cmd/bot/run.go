@@ -115,7 +115,9 @@ func describeTool(name string, in json.RawMessage) string {
 }
 
 func killTree(pid int) {
-	exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F").Run()
+	k := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F")
+	k.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // 不弹命令行窗口
+	k.Run()
 }
 
 func (s *session) execute(ctx context.Context, r *run, st state, chat, msgID, text string, silent bool) {

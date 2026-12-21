@@ -16,7 +16,7 @@
 2. 构建并安装：
 
        go build -ldflags="-s -w -H=windowsgui" -o feishu-bot.exe ./cmd/bot
-       go build -ldflags="-s -w" -o feishu.exe ./cmd/feishu
+       go build -ldflags="-s -w -H=windowsgui" -o feishu.exe ./cmd/feishu     # 也要用 windowsgui：Claude 在后台调用它时才不会弹命令行窗口
 
    把两个 exe 放进 `%LOCALAPPDATA%\feishu-bot\`，把 `workspace/` 复制到 `%USERPROFILE%\.feishu-bot\workspace\`，
    并在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `FeishuBot` 指向 feishu-bot.exe。
