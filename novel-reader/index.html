@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 8;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 9;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -220,6 +220,10 @@ const PT = {
     // 榜单：toplist.php?sort=…；分类：booksort{编号}/0/{页}.html（c 表示全部文章）
     const url = /^c\d?$/.test(sort) ? `${NV}/booksort${sort.slice(1)}/0/${page}.html` : `${NV}/modules/article/toplist.php?sort=${sort}&page=${page}`;
     const { html } = await px(url, { cs: 'gbk' });
+    return { list: rowsOf(html) };
+  },
+  async full({ page = 1 }) {   // 完本列表
+    const { html } = await px(`${NV}/modules/article/index.php?fullflag=1&page=${page}`, { cs: 'gbk' });
     return { list: rowsOf(html) };
   },
   async home() {
@@ -372,15 +376,75 @@ const WW = {
     return { list: tops.slice(0, 25).map((t, i) => ({ id: 'w' + t, title: (hans[i] || t).trim(), author: (WORKS.find(w => w[0] === t) || [])[2] || '', status: '', words: '', cover: '' })) };
   },
 };
-const SOURCES = { p: '飘天文学', q: '笔趣阁', w: '维基文库' }, SRC_SHORT = { p: '飘天', q: '笔趣阁', w: '文库' };
-const srcOf = id => { const c = String(id)[0]; return c === 'q' ? 'q' : c === 'w' ? 'w' : 'p'; };   // 书和书源绑定：由 id 决定，和当前选的书源无关
+// ---- 书海阁（shuhaige.net）：UTF-8 静态页，经通用代理 /_p。id 以 s 开头。搜索是 POST 表单且对我们不返回结果，所以只做浏览。----
+const SB = 'https://www.shuhaige.net';
+const sid = id => String(id).replace(/^s/, '');
+const shRows = html => {   // 榜单 / 分类 / 更新列表里的每一行：分类、书名、最新章节、作者、字数、状态、更新时间
+  const out = [];
+  for (const li of html.match(/<li>\s*<span class="s1">[\s\S]*?<\/li>/g) || []) {
+    const m = li.match(/<span class="s2[^"]*"><a href="\/(\d+)\/"[^>]*>([^<]*)<\/a>/); if (!m) continue;
+    const cl = n => plain((li.match(new RegExp(`<span class="s${n}">([\\s\\S]*?)<\\/span>`)) || [])[1] || '');
+    out.push({ id: 's' + m[1], title: plain(m[2]), type: cl(1).replace(/[\[\]]/g, ''), latest: cl(3), author: cl(4), words: cl(5), status: cl(6), updated: cl(7), cover: '' });
+  }
+  return out;
+};
+const SH = {
+  async list({ path, page = 1 }) {
+    const { html } = await px(SB + path + (page > 1 ? page + '.html' : ''), { cs: 'utf-8' });
+    return { list: shRows(html) };
+  },
+  async book({ id }) {
+    const { html } = await px(`${SB}/${sid(id)}/`, { cs: 'utf-8' });
+    const g = re => plain((html.match(re) || [])[1] || '');
+    const lst = html.slice(Math.max(0, html.indexOf('id="list"'))), dts = [...lst.matchAll(/<dt>/g)];
+    const dds = [...(dts.length > 1 ? lst.slice(dts[dts.length - 1].index) : lst).matchAll(/<dd><a href="\/\d+\/(\d+)\.html">([^<]*)<\/a><\/dd>/g)];   // 取"正文"那一段，已是正序
+    const seen = new Set(), chapters = [];
+    for (const m of dds) { if (seen.has(m[1])) continue; seen.add(m[1]); chapters.push({ c: m[1], t: plain(m[2]) }); }
+    if (!g(/<h1>([^<]*)<\/h1>/)) throw new ApiError('没有解析到这本书（站点页面可能改版了）', 'src');
+    return { id, title: g(/<h1>([^<]*)<\/h1>/), author: g(/者：<a href="[^"]*">([^<]*)<\/a>/), type: '', status: '', words: '', updated: g(/最后更新：([^<]*)</),
+      intro: g(/<div id="intro"><p>([\s\S]*?)<\/p>/), cover: (html.match(/id="fmimg"><img[^>]*src="([^"]*)"/) || [])[1] || '', chapters };
+  },
+  async chap({ id, c }) {   // 一章可能被拆成好几页（xxx.html、xxx_2.html…），逐页取完再拼起来
+    let url = `${SB}/${sid(id)}/${c}.html`, title = '';
+    const paras = [];
+    for (let i = 0; i < 8 && url; i++) {
+      const { html } = await px(url, { cs: 'utf-8' });
+      if (!title) title = plain((html.match(/<h1>([\s\S]*?)<\/h1>/) || [])[1] || '').replace(/[（(]\s*\d+\s*\/\s*\d+\s*[）)]\s*$/, '');
+      const a = html.indexOf('id="content"'); if (a < 0) throw new ApiError('没有解析到正文（站点页面可能改版了）', 'src');
+      const body = html.slice(html.indexOf('>', a) + 1, html.indexOf('</div>', a));
+      const ps = [...body.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => plain(m[1]));
+      for (const t of ps.length ? ps : decodeEnt(body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')).split('\n').map(x => x.trim()))
+        if (t && !/这个章节后面还有哦|请点击下一页继续阅读|书海阁/.test(t)) paras.push(t);
+      const nx = html.match(/<a[^>]*href="(\/\d+\/\d+_\d+\.html)"[^>]*>\s*下一页/);
+      url = nx ? SB + nx[1] : '';
+    }
+    if (!paras.length) throw new ApiError('这一章没有解析到正文', 'src');
+    return { title, paras };
+  },
+  async author({ name }) {
+    const { html } = await px(`${SB}/author/${encodeURIComponent(name)}/`, { cs: 'utf-8' });
+    const cut = html.indexOf('的好友'), part = cut > 0 ? html.slice(0, cut) : html;
+    const seen = new Set(), list = [];
+    for (const m of part.matchAll(/<a href="\/(\d+)\/" title="([^"]*)"/g)) if (!seen.has(m[1])) { seen.add(m[1]); list.push({ id: 's' + m[1], title: plain(m[2]), author: name, cover: '' }); }
+    return { list };
+  },
+  search: () => Promise.reject(new ApiError('书海阁的搜索站点没法用，请在「发现」里按榜单/分类找，或点书的作者看他的其他书', 'src')),
+};
+const SOURCES = { p: '飘天文学', s: '书海阁', q: '笔趣阁', w: '维基文库' }, SRC_SHORT = { p: '飘天', s: '书海', q: '笔趣阁', w: '文库' };
+const srcOf = id => { const c = String(id)[0]; return c === 'q' || c === 'w' || c === 's' ? c : 'p'; };   // 书和书源绑定：由 id 决定，和当前选的书源无关
 const curSrc = () => { const v = store.get('src', 'p'); return SOURCES[v] ? v : 'p'; };
-const BYSRC = { p: PT, q: QQ, w: WW };
+const BYSRC = { p: PT, q: QQ, w: WW, s: SH };
 const SRC = {
-  rank: a => PT.rank(a), home: a => PT.home(a),
+  rank: a => PT.rank(a), pfull: a => PT.full(a), home: a => PT.home(a),
   search: a => (curSrc() === 'q' ? Promise.reject(new ApiError('笔趣阁的搜索有人机验证，这里没法用；请在「发现」里按分类、榜单找书，或在「我的」里切换到别的书源再搜', 'src')) : BYSRC[curSrc()].search(a)),
   book: a => BYSRC[srcOf(a.id)].book(a), chap: a => BYSRC[srcOf(a.id)].chap(a),
   qhome: a => QQ.home(a), qcat: a => QQ.cat(a), qrank: a => QQ.rank(a),
+  srank: a => SH.list(a),
+  author: ({ src, name }) => ({
+    p: () => PT.search({ q: name, by: 'author' }), s: () => SH.author({ name }),
+    w: async () => ({ list: WORKS.filter(w => w[2].includes(name)).map(w => ({ id: 'w' + w[0], title: w[1], author: w[2], cover: '' })) }),
+    q: () => Promise.reject(new ApiError('笔趣阁暂不支持作者页', 'src')),
+  })[src](),
 };
 const nv = (route, params = {}) => SRC[route](params);
 const DB = (() => {
@@ -479,6 +543,7 @@ function render() {
   else if (p[0] === 'r') ReadView(el, seg(p[1]), p[2] ? seg(p[2]) : '', done);
   else if (p[0] === 'd') done(DiscoverView(el, seg(p[1] || '')));
   else if (p[0] === 's') SearchView(el, seg(p[1] || ''), p[2] === 'author' ? 'author' : 'name');
+  else if (p[0] === 'a') done(AuthorView(el, seg(p[1] || 'p'), seg(p[2] || '')));
   else if (p[0] === 'me') MeView(el);
   else HomeView(el);
   window.scrollTo(0, 0);
@@ -588,43 +653,78 @@ function DiscoverW(el) {
     <p class="hint" style="padding:6px 20px 24px">来自维基文库的公版文本，海外直连，不需要代理。想找别的作品，在「搜索」里搜（当前书源是维基文库时）。</p>${tabbar('#/d')}`;
   bindSrc(el);
 }
-function DiscoverView(el, sort) {
-  if (curSrc() === 'q') return DiscoverQ(el, sort);
-  if (curSrc() === 'w') return DiscoverW(el);
+const statusOk = (f, st) => !f || (f === 'done' ? /完|全本/.test(st || '') : /连载/.test(st || ''));
+const bookRow = (b, i) => `<a class="li" href="#/b/${esc(b.id)}">${i != null ? `<span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span>` : ''}${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc([b.author, b.type, b.status, b.words].filter(Boolean).join(' · '))}</div>${b.latest ? `<div class="m">最新：<em>${esc(b.latest)}</em></div>` : ''}${b.updated ? `<div class="m">更新 ${esc(b.updated)}</div>` : ''}</div></a>`;
+const authorLink = (name, id) => name && srcOf(id) !== 'q' && !/[\/、,，]/.test(name) ? `<a href="#/a/${srcOf(id)}/${encodeURIComponent(name)}" style="color:var(--accent2);text-decoration:underline dotted">${esc(name)}</a>` : esc(name);
+// 飘天、书海阁共用的发现页：排序（热度/更新时间/新书/字数…）× 分类 × 状态（连载/完结），无限下滑
+const LD = {
+  p: {
+    src: 'p', sorts: RANKS, cats: CATS, maxPages: 10, perPage: 30,
+    load: ({ key, status, page }) => (status === 'done' && !CATS.some(c => c[0] === key) ? nv('pfull', { page }) : nv('rank', { sort: key, page })),
+    head: async box => { const d = await cached('home', 30 * 60e3, () => nv('home')); box.innerHTML = (d.fresh.length ? `<div class="sec">新书推荐</div><div class="hs">${d.fresh.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`).join('')}</div>` : '') + (d.hot.length ? `<div class="sec">火爆连载</div><div class="hs">${d.hot.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div></a>`).join('')}</div>` : ''); },
+  },
+  s: {
+    src: 's', maxPages: 15, perPage: 0,
+    sorts: [['allvisit', '热门'], ['allvote', '推荐'], ['goodnum', '收藏'], ['lastupdate', '最近更新'], ['postdate', '新书入库'], ['quanben', '完结榜']],
+    cats: [['XuanHuan', '玄幻'], ['QiHuan', '奇幻'], ['WuXia', '武侠'], ['DuShi', '都市'], ['LiShi', '历史'], ['JunShi', '军事'], ['XuanYi', '悬疑'], ['YouXi', '游戏'], ['KeHuan', '科幻'], ['GuYan', '古言'], ['XianYan', '现言'], ['HuanYan', '幻言'], ['XianXia', '仙侠'], ['ChuanYue', '穿越'], ['TiYu', '体育'], ['QiTa', '其他']],
+    load({ key, status, page }) {   // 选了"完结"+某个分类时，用站点自己的「分类全本」列表
+      const cat = this.cats.some(c => c[0] === key);
+      const path = status === 'done' && cat ? `/quanben/${key}/` : `/${key}/`;
+      return nv('srank', { path, page });
+    },
+  },
+};
+function ListDiscover(el, cfg, key0) {
   el.classList.add('tabv');
-  sort = [...RANKS, ...CATS].some(r => r[0] === sort) ? sort : 'allvisit';
-  el.innerHTML = `${topbar('发现', false)}${srcChips('p')}
-    <div id="rec"><div class="spin"></div></div>
-    <div class="sec">分类</div>
-    <div class="chips" id="ck">${CATS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
-    <div class="sec">排行榜</div>
-    <div class="chips" id="rk">${RANKS.map(([k, n]) => `<button class="chip${k === sort ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
+  let key = [...cfg.sorts, ...cfg.cats].some(x => x[0] === key0) ? key0 : cfg.sorts[0][0], status = store.get('stf', '');
+  const chips = (arr, id, on) => `<div class="chips" id="${id}">${arr.map(([k, n]) => `<button class="chip${on(k) ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>`;
+  const draw = () => {
+    el.querySelectorAll('#rk .chip, #ck .chip').forEach(x => x.classList.toggle('on', x.dataset.k === key));
+    el.querySelectorAll('#sk .chip').forEach(x => x.classList.toggle('on', x.dataset.k === status));
+  };
+  el.innerHTML = `${topbar('发现', false)}${srcChips(cfg.src)}<div id="rec"></div>
+    <div class="sec">排序</div>${chips(cfg.sorts, 'rk', k => k === key)}
+    <div class="sec">分类</div>${chips(cfg.cats, 'ck', k => k === key)}
+    <div class="sec">状态</div>${chips([['', '全部'], ['ing', '连载中'], ['done', '已完结']], 'sk', k => k === status)}
     <div id="rl"></div><div class="empty" id="mr" style="padding:18px"></div>${tabbar('#/d')}`;
   bindSrc(el);
-  let page = 0, loading = false, ended = false, alive = true;
-  const row = (b, i) => `<a class="li" href="#/b/${esc(b.id)}"><span class="rn${i < 3 ? ' top' : ''}">${i + 1}</span>${coverHtml(b)}<div class="tx"><b>${esc(b.title)}</b><div class="m">${esc(b.author)} · ${esc(b.status)} · ${esc(b.words)}</div><div class="m">最新：<em>${esc(b.latest)}</em></div></div></a>`;
+  let page = 0, loading = false, ended = false, gen = 0, shown = 0, empties = 0;
   const more = async () => {
-    if (loading || ended) return; loading = true; const box = $('#mr', el); box.textContent = '加载中…';
+    if (loading || ended) return; loading = true; const my = gen, box = $('#mr', el); box.textContent = '加载中…';
     try {
-      const d = await cached(`rank:${sort}:${page + 1}`, 30 * 60e3, () => nv('rank', { sort, page: page + 1 }));
-      if (!alive || !el.isConnected) return;
-      const base = page * 30; page++;
-      $('#rl', el).insertAdjacentHTML('beforeend', d.list.map((b, i) => row(b, base + i)).join(''));
-      if (d.list.length < 30 || page >= 10) { ended = true; box.textContent = page >= 10 ? '只显示前 300 名' : '没有更多了'; }
+      const d = await cached(`${cfg.src}:${key}:${status}:${page + 1}`, 30 * 60e3, () => cfg.load({ key, status, page: page + 1 }));
+      if (my !== gen || !el.isConnected) return;
+      page++;
+      const vis = d.list.filter(b => statusOk(status, b.status));
+      $('#rl', el).insertAdjacentHTML('beforeend', vis.map(b => bookRow(b, shown++)).join(''));
+      if (!d.list.length || page >= cfg.maxPages || (cfg.perPage && d.list.length < cfg.perPage)) { ended = true; box.textContent = shown ? (page >= cfg.maxPages ? `只显示前 ${cfg.maxPages} 页` : '没有更多了') : '这个条件下没有书'; }
       else box.innerHTML = '<button class="btn" id="lm">加载更多</button>';
       const lm = $('#lm', el); if (lm) lm.onclick = more;
-    } catch (e) { box.innerHTML = `${esc(e.message)}<br><button class="btn" id="lm" style="margin-top:10px">重试</button>`; $('#lm', el).onclick = more; }
-    loading = false;
+      loading = false;
+      if (!vis.length && !ended && ++empties < 5) return more();   // 这一页被"连载/完结"筛光了，自动再取下一页
+    } catch (e) { if (my === gen) { box.innerHTML = `${esc(e.message)}<br><button class="btn" id="lm" style="margin-top:10px">重试</button>`; $('#lm', el).onclick = more; } }
+    if (my === gen) loading = false;
   };
-  el.querySelectorAll('#rk .chip, #ck .chip').forEach(b => b.onclick = () => { history.replaceState(history.state, '', `#/d/${b.dataset.k}`); saveLast(); sort = b.dataset.k; page = 0; ended = false; $('#rl', el).innerHTML = ''; el.querySelectorAll('.chips .chip').forEach(x => x.classList.toggle('on', x === b)); more(); });
-  // 滚动接近底部时自动加载下一页
+  const reset = () => { gen++; loading = false; ended = false; page = 0; shown = 0; empties = 0; $('#rl', el).innerHTML = ''; draw(); history.replaceState(history.state, '', `#/d/${key}`); saveLast(); more(); };
+  el.querySelectorAll('#rk .chip, #ck .chip').forEach(b => b.onclick = () => { key = b.dataset.k; reset(); });
+  el.querySelectorAll('#sk .chip').forEach(b => b.onclick = () => { status = b.dataset.k; store.set('stf', status); reset(); });
   el.addEventListener('scroll', () => { if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) more(); }, { passive: true });
-  cached('home', 30 * 60e3, () => nv('home')).then(d => {
-    const box = $('#rec', el); if (!box) return;
-    box.innerHTML = (d.fresh.length ? `<div class="sec">新书推荐</div><div class="hs">${d.fresh.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div><div class="cs">${esc(b.author)}</div></a>`).join('')}</div>` : '')
-      + (d.hot.length ? `<div class="sec">火爆连载</div><div class="hs">${d.hot.map(b => `<a class="rc" href="#/b/${esc(b.id)}">${coverHtml(b)}<div class="ct">${esc(b.title)}</div></a>`).join('')}</div>` : '');
-  }).catch(e => { const box = $('#rec', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:12px" onclick="render()">重试</button></div>`; });
+  if (cfg.head) cfg.head($('#rec', el)).catch(e => { const box = $('#rec', el); if (box) box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
   more();
+  return () => { gen++; };
+}
+function DiscoverView(el, sort) {
+  const s = curSrc();
+  if (s === 'q') return DiscoverQ(el, sort);
+  if (s === 'w') return DiscoverW(el);
+  return ListDiscover(el, LD[s], sort);
+}
+// 作者页：这个作者在当前书源里的其他作品
+function AuthorView(el, src, name) {
+  el.innerHTML = `${topbar('作者：' + name)}<div id="al"><div class="spin"></div></div>`;
+  let alive = true;
+  nv('author', { src, name }).then(d => { if (alive && $('#al', el)) $('#al', el).innerHTML = d.list.length ? `<p class="hint" style="padding:0 20px 8px">书源：${esc(SOURCES[src])} · 共 ${d.list.length} 部</p>` + d.list.map(b => bookRow(b)).join('') : '<div class="empty">没有找到这位作者的其他作品</div>'; })
+    .catch(e => { if (alive && $('#al', el)) $('#al', el).innerHTML = `<div class="empty">${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="render()">重试</button></div>`; });
   return () => { alive = false; };
 }
 
@@ -655,7 +755,7 @@ function BookView(el, id, done) {
     if (!alive || !$('#body', el)) return;
     const b = Books.get(id), ci = b?.ci || 0, n = d.chapters.length, started = b && (b.ci || b.cp);
     const readIdx = started ? Math.min(ci, n - 1) : 0;
-    $('#body', el).innerHTML = `<div class="dh">${coverHtml(d)}<div style="min-width:0"><h2>${esc(d.title)}</h2><div class="m">${esc(d.author)}<br>${esc(d.type)} · ${esc(d.status)}<br>${esc(d.words)}<br>更新 ${esc(d.updated)}</div></div></div>
+    $('#body', el).innerHTML = `<div class="dh">${coverHtml(d)}<div style="min-width:0"><h2>${esc(d.title)}</h2><div class="m">${authorLink(d.author, id)}<br>${esc([d.type, d.status].filter(Boolean).join(' · '))}${d.words ? '<br>' + esc(d.words) : ''}<br>更新 ${esc(d.updated || '—')}</div></div></div>
       <div class="acts"><button class="btn pri" id="go">${started ? '继续阅读 · 第 ' + (readIdx + 1) + ' 章' : '开始阅读'}</button><button class="btn" id="fv">${b?.fav ? '✓ 已在书架' : '＋ 加入书架'}</button></div>
       <div class="intro cl" id="in">${esc(d.intro)}</div><div class="more" id="mr">展开简介</div>
       <div class="sec">目录 <small id="all">全部 ${n} 章 ›</small></div>
