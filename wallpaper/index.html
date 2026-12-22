@@ -82,13 +82,15 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 3;
+const APP_VER = 4;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem('wp.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('wp.' + k, JSON.stringify(v)); } catch {} },
 };
+// 一次性导入：打开 .../wallpaper/?wk=<Key> 会把 Key 存进本机，并立刻从地址栏抹掉（Key 不进仓库）
+try { const u = new URL(location.href), k = u.searchParams.get('wk'); if (k) { store.set('wk', k.trim()); u.searchParams.delete('wk'); history.replaceState(history.state, '', u.pathname + (u.search || '') + u.hash); setTimeout(() => toast('API Key 已保存到本机'), 600); } } catch {}
 let toastT;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
