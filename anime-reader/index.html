@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14111c">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="追番">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png" type="image/png">
+<title>追番</title>
+<style>
+:root{--bg:#14111c;--bg2:#1c1828;--card:rgba(255,255,255,.07);--fg:#f1edf7;--dim:#9a92ab;--accent:#ff7eb6;--line:rgba(255,255,255,.09);
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;background:var(--bg);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.view.tabv{padding-bottom:calc(64px + var(--sb))}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) 14px 10px;background:linear-gradient(var(--bg) 72%,rgba(20,17,28,0));min-height:52px}
+.top h1{margin:0;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--card);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 8px}
+.chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.on{background:linear-gradient(135deg,var(--accent),#c85a98);color:#2a0a1a;font-weight:700}
+.btn{border:0;border-radius:12px;padding:11px 18px;background:var(--card);cursor:pointer;font-size:15px}
+.btn.pri{background:linear-gradient(135deg,var(--accent),#c85a98);color:#2a0a1a;font-weight:700}
+.sec{padding:14px 16px 8px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
+.sec small{font-weight:400;color:var(--dim);font-size:12.5px;cursor:pointer}
+.hint{color:var(--dim);font-size:13px;line-height:1.6}
+.empty{padding:50px 24px;text-align:center;color:var(--dim);line-height:1.8}
+.sbox{display:flex;gap:8px;padding:0 14px 8px}
+.sbox input{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px;outline:none}
+.sbox input:focus{border-color:var(--accent)}
+.sbox .btn{padding:0 16px;height:42px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;padding:0 14px}
+.bk{display:block;min-width:0;position:relative}
+.cv{position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#2a2238,#352b48)}
+.cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}.cv img.ok{opacity:1}
+.cv .ph{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:13px;font-weight:700;color:#b9a4d6;line-height:1.3}
+.bk .ct{margin-top:6px;font-size:13.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bk .cs{margin-top:2px;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.62);color:#ffd36b;font-size:11.5px;font-weight:700;padding:1px 6px;border-radius:99px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)}.bar i{display:block;height:100%;background:var(--accent)}
+.li{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.li .cv{width:70px;flex:none;border-radius:6px}
+.li .tx{flex:1;min-width:0}.li b{font-size:16px;display:block;line-height:1.3}
+.li .sm{color:var(--dim);font-size:12.5px;margin-top:4px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dh{display:flex;gap:14px;padding:4px 16px 8px}.dh .cv{width:112px;flex:none}
+.dh .tx{flex:1;min-width:0}.dh h2{margin:0 0 4px;font-size:19px;line-height:1.3}
+.dh .jp{color:var(--dim);font-size:12.5px;margin-bottom:6px}
+.sum{padding:4px 16px 8px;font-size:13.5px;line-height:1.75;color:#d6cfe3;white-space:pre-wrap}
+.sum.fold{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.acts{display:flex;gap:10px;padding:6px 16px 10px}.acts .btn{flex:1;padding:12px 8px}
+.eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;padding:0 14px 14px}
+.eps button{border:0;border-radius:10px;padding:10px 4px;background:var(--card);cursor:pointer;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eps button.cur{background:linear-gradient(135deg,var(--accent),#c85a98);color:#2a0a1a;font-weight:700}
+.eps button.seen{color:var(--dim)}
+.vbox{position:relative;background:#000;aspect-ratio:16/9;width:100%}
+.vbox video{width:100%;height:100%;background:#000;display:block}
+.vmsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:14px;line-height:1.6;color:#ddd;background:rgba(0,0,0,.55);pointer-events:none}
+.vmsg.hide{display:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);font-size:15px}
+.row small{color:var(--dim);font-size:12.5px;display:block;margin-top:2px}
+.row input[type=text]{width:100%;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:14px;outline:none}
+.sg{padding:10px 16px 4px;color:var(--accent);font-size:13px;font-weight:700}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:rgba(28,24,40,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding-bottom:var(--sb)}
+.tabbar a{flex:1;text-align:center;padding:8px 0 7px;font-size:11px;color:var(--dim)}
+.tabbar a b{display:block;font-size:20px;line-height:1.2;font-weight:400}
+.tabbar a.on{color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:calc(86px + var(--sb));transform:translate(-50%,12px);background:rgba(0,0,0,.82);color:#fff;padding:9px 16px;border-radius:99px;font-size:13.5px;max-width:86vw;text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--dim);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+/* ============ 基础工具 ============ */
+const APP_VER = 1;
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('az.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('az.' + k, JSON.stringify(v)); } catch {} },
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let toastT;
+function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+
+/* ============ 数据：Bangumi 由手机直连；解析（搜索源/集数/视频地址）交给 KazumiWeb 服务端 ============ */
+const BGM = 'https://api.bgm.tv';
+const DEFAULT_KZ = 'https://ecs-4q6r-0001.tail27485c.ts.net:8444';   // 北京服务器上的 KazumiWeb，只在 Tailscale 内网可达
+const KZ = () => String(store.get('kz', DEFAULT_KZ)).trim().replace(/\/+$/, '');
+const DEFAULT_EN = ['lzizy', 'giriGiriLove', 'mifun', 'cyfz', 'sorani', 'zakoway', '7sefun', 'DM84', 'Fantuan', 'aafun', 'moonci', 'omofun', 'baimao', 'dalvdm', 'mgnacg', 'milimili', 'blbl', 'fcdm'];
+const enabled = () => store.get('en', DEFAULT_EN);
+
+async function jget(url, ms = 20000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(j?.message || j?.description || ('HTTP ' + r.status));
+    return j;
+  } catch (e) { throw new Error(e.name === 'AbortError' ? '请求超时' : (e.message === 'Failed to fetch' ? '连不上（检查网络或 Tailscale）' : e.message)); }
+  finally { clearTimeout(t); }
+}
+const bgm = path => jget(BGM + path);
+const kz = (path, ms = 45000) => jget(KZ() + path, ms);
+const https = u => String(u || '').replace(/^http:\/\//, 'https://');
+const imgOf = o => https(o?.images?.common || o?.images?.large || o?.images?.medium || o?.images?.small || '');
+const titleOf = o => o?.name_cn || o?.name || '';
+const memo = new Map();
+async function subject(id) { if (memo.has('s' + id)) return memo.get('s' + id); const d = await bgm('/v0/subjects/' + id); memo.set('s' + id, d); return d; }
+
+/* ============ 本地数据：追番、观看进度、已选播放源 ============ */
+const Fav = { get all() { return store.get('fav', {}); }, has(id) { return !!this.all[id]; },
+  toggle(s) { const a = this.all; if (a[s.id]) delete a[s.id]; else a[s.id] = { id: s.id, name: titleOf(s), cover: imgOf(s), t: Date.now() }; store.set('fav', a); return !!a[s.id]; } };
+const Hist = { get all() { return store.get('hist', {}); }, get(id) { return this.all[id]; },
+  set(id, patch) { const a = this.all; a[id] = Object.assign(a[id] || {}, patch, { t: Date.now(), id }); store.set('hist', a); } };
+const getSrc = id => store.get('src.' + id, null);
+
+/* ============ 视图基础 ============ */
+let RT = 0, cleanup = null;
+const cover = (url, name) => `<div class="cv">${url ? `<img src="${esc(url)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(name)}</div></div>`;
+const topbar = (title, back, right = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${right}</div>`;
+const tabbar = cur => `<nav class="tabbar">${[['#/', '放送', '📅'], ['#/s', '搜索', '🔍'], ['#/f', '追番', '💗'], ['#/me', '我的', '⚙️']].map(([h, n, i]) => `<a href="${h}" class="${cur === h ? 'on' : ''}"><b>${i}</b>${n}</a>`).join('')}</nav>`;
+const card = (o, sub) => `<a class="bk" href="#/a/${o.id}">${cover(imgOf(o), titleOf(o))}<div class="ct">${esc(titleOf(o))}</div><div class="cs">${esc(sub ?? '')}</div></a>`;
+const cardS = (o, extra = '') => `<a class="bk" href="#/a/${o.id}"><div class="cv">${o.cover ? `<img src="${esc(o.cover)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(o.name)}</div>${extra}</div><div class="ct">${esc(o.name)}</div></a>`;
+const err = (el, e, retry) => { el.innerHTML = `<div class="empty">加载失败：${esc(e.message)}<br><br><button class="btn" id="rt">重试</button></div>`; const b = $('#rt', el); if (b) b.onclick = retry; };
+
+function render() {
+  const tok = ++RT;
+  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  const el = $('#app'); el.innerHTML = '';
+  const v = document.createElement('div'); v.className = 'view'; el.appendChild(v);
+  const p = (location.hash || '#/').slice(2).split('/');
+  const seg = i => decodeURIComponent(p[i] || '');
+  const live = () => tok === RT && v.isConnected;
+  if (p[0] === 'a') DetailView(v, +p[1], live);
+  else if (p[0] === 'src') SourceView(v, +p[1], live);
+  else if (p[0] === 'p') PlayView(v, +p[1], +p[2] || 0, live);
+  else if (p[0] === 's') SearchView(v, seg(1), live);
+  else if (p[0] === 'f') FavView(v);
+  else if (p[0] === 'me') MeView(v, live);
+  else HomeView(v, live);
+  v.scrollTop = 0;
+  saveLast();
+}
+
+/* ============ 导航栈（与 JM/小说一致：history.state.d 记深度；标签页互切用 replace；被杀后重开重建） ============ */
+const isTabHash = h => /^#\/(s|f|me)?(\/|$)/.test(h || '#/');
+function nav(hash, replace) {
+  const d = (history.state?.d || 0) + (replace ? 0 : 1);
+  history[replace ? 'replaceState' : 'pushState']({ d }, '', hash);
+  render();
+}
+function back() { if ((history.state?.d || 0) > 0) history.back(); else nav('#/', true); }
+addEventListener('popstate', render);
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-back]')) { e.preventDefault(); back(); return; }
+  const a = e.target.closest('a[href^="#/"]');
+  if (!a || e.defaultPrevented) return;
+  e.preventDefault();
+  const h = a.getAttribute('href');
+  if (h === (location.hash || '#/')) return;
+  nav(h, isTabHash(h) && isTabHash(location.hash));
+});
+let ST = store.get('stack', []);
+function saveLast() {
+  const h = location.hash || '#/', d = history.state?.d || 0;
+  ST.length = Math.min(ST.length, d); ST[d] = h; store.set('stack', ST);
+  store.set('last', { h, t: Date.now() });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+addEventListener('pagehide', saveLast);
+// 重开后重建返回栈：没有用户手势创建的历史记录会被手机浏览器在"返回"时跳过，所以先只显示上次那页，等第一次手势再补建
+let PEND = null;
+function deferStack(st) {
+  history.replaceState({ d: st.length - 1 }, '', st[st.length - 1]);
+  PEND = st.length > 1 ? st : null;
+  if (PEND) toast('已回到上次的页面。碰一下屏幕之后，左滑返回才会回到上一级', 5000);
+}
+function materializeStack() {
+  const st = PEND; PEND = null; if (!st) return;
+  if ((history.state?.d ?? -1) !== st.length - 1 || location.hash !== st[st.length - 1]) return;
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+}
+['touchend', 'pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, materializeStack, { capture: true, passive: true }));
+['touchstart', 'pointerdown'].forEach(t => addEventListener(t, () => { if (navigator.userActivation?.isActive) materializeStack(); }, { capture: true, passive: true }));
+function rebuildFromSaved() {
+  if (!location.hash || location.hash === '#' || location.hash === '#/' || history.length > 1) return false;
+  const st = ST.filter(Boolean), cur = location.hash;
+  if (st.length < 2 || st[st.length - 1] !== cur) return false;
+  deferStack(st); ST = st; return true;
+}
+function restoreLast() {
+  if (rebuildFromSaved()) return;
+  const l = store.get('last', null);
+  if (!l || !l.h || l.h === '#/' || Date.now() - l.t > 7 * 864e5) return;
+  if (location.hash && location.hash !== '#' && location.hash !== '#/') return;
+  let st = ST.filter(Boolean);
+  if (!st.length || st[st.length - 1] !== l.h) st = [l.h];
+  if (!isTabHash(st[0])) st.unshift('#/');
+  deferStack(st); ST = st;
+}
+
+/* ============ 放送 / 排行 ============ */
+const WD = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+function HomeView(el, live) {
+  el.classList.add('tabv');
+  const mode = store.get('hm', 'cal');
+  let day = store.get('hd', 0) || (((new Date().getDay() + 6) % 7) + 1);
+  el.innerHTML = `${topbar('追番')}<div class="chips"><button class="chip${mode === 'cal' ? ' on' : ''}" data-m="cal">每日放送</button><button class="chip${mode === 'rank' ? ' on' : ''}" data-m="rank">排行榜</button></div><div id="body"></div>${tabbar('#/')}`;
+  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { store.set('hm', b.dataset.m); render(); });
+  const body = $('#body', el);
+  if (mode === 'cal') {
+    body.innerHTML = `<div class="chips" id="dy">${[1, 2, 3, 4, 5, 6, 7].map(i => `<button class="chip${day === i ? ' on' : ''}" data-d="${i}">${WD[i]}</button>`).join('')}</div><div id="g"><div class="empty"><span class="spin"></span>加载中…</div></div>`;
+    const show = cal => {
+      const g = $('#g', body); if (!g) return;
+      const items = (cal.find(x => x.weekday?.id === day)?.items || []).filter(x => x.images || x.name);
+      g.innerHTML = items.length ? `<div class="grid">${items.map(o => card(o, o.rating?.score ? '★ ' + o.rating.score : (o.air_date || ''))).join('')}</div>` : '<div class="empty">这一天没有新番</div>';
+    };
+    const load = async () => { try { const cal = memo.get('cal') || await bgm('/calendar'); memo.set('cal', cal); if (live()) { body.__cal = cal; show(cal); } } catch (e) { if (live()) err($('#g', body), e, load); } };
+    body.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { day = +b.dataset.d; store.set('hd', day); body.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('on', x === b)); body.__cal && show(body.__cal); });
+    load();
+  } else {
+    body.innerHTML = '<div class="grid" id="g"></div><div class="empty" id="mo"><span class="spin"></span>加载中…</div>';
+    let off = 0, busy = false, end = false;
+    const more = async () => {
+      if (busy || end || !live()) return; busy = true;
+      try {
+        const d = await bgm(`/v0/subjects?type=2&sort=rank&limit=30&offset=${off}`);
+        if (!live()) return;
+        $('#g', body).insertAdjacentHTML('beforeend', d.data.map(o => card(o, o.rating?.rank ? `#${o.rating.rank} ★${o.rating.score}` : '')).join(''));
+        off += d.data.length; if (!d.data.length || off >= d.total) { end = true; $('#mo', body).remove(); }
+        else $('#mo', body).innerHTML = '<button class="btn" id="mb">加载更多</button>', $('#mb', body).onclick = () => { $('#mo', body).innerHTML = '<span class="spin"></span>加载中…'; busy = false; more(); };
+      } catch (e) { if (live()) $('#mo', body).innerHTML = `加载失败：${esc(e.message)}<br><br><button class="btn" id="mb">重试</button>`, $('#mb', body).onclick = () => { busy = false; more(); }; }
+      busy = false;
+    };
+    more();
+  }
+}
+
+/* ============ 搜索 ============ */
+function SearchView(el, kw, live) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('搜索')}<div class="sbox"><input id="q" type="search" placeholder="番剧名（中文 / 日文）" value="${esc(kw)}" enterkeyhint="search"><button class="btn pri" id="go">搜索</button></div><div id="res"></div>${tabbar('#/s')}`;
+  const go = () => { const v = $('#q', el).value.trim(); if (v) nav('#/s/' + encodeURIComponent(v), true); };
+  $('#go', el).onclick = go; $('#q', el).onkeydown = e => { if (e.key === 'Enter') go(); };
+  const res = $('#res', el);
+  if (!kw) { const h = store.get('qh', []); res.innerHTML = h.length ? `<div class="sec">最近搜索<small id="cl">清空</small></div><div class="chips">${h.map(x => `<a class="chip" href="#/s/${encodeURIComponent(x)}">${esc(x)}</a>`).join('')}</div>` : '<div class="empty">输入番剧名搜索</div>'; const c = $('#cl', el); if (c) c.onclick = () => { store.set('qh', []); render(); }; return; }
+  store.set('qh', [kw, ...store.get('qh', []).filter(x => x !== kw)].slice(0, 12));
+  res.innerHTML = '<div class="empty"><span class="spin"></span>搜索中…</div>';
+  const run = async () => {
+    try {
+      const d = await bgm(`/search/subject/${encodeURIComponent(kw)}?type=2&responseGroup=small&max_results=25`);
+      if (!live()) return;
+      const l = d.list || [];
+      res.innerHTML = l.length ? l.map(o => `<a class="li" href="#/a/${o.id}">${cover(imgOf(o), titleOf(o))}<div class="tx"><b>${esc(titleOf(o))}</b><div class="hint">${esc(o.name !== titleOf(o) ? o.name : '')} ${esc(o.air_date || '')}</div><div class="sm">${esc(o.summary || '')}</div></div></a>`).join('') : '<div class="empty">没有找到</div>';
+    } catch (e) { if (live()) err(res, e, run); }
+  };
+  run();
+}
+
+/* ============ 追番 ============ */
+function FavView(el) {
+  el.classList.add('tabv');
+  const fav = Object.values(Fav.all).sort((a, b) => (Hist.get(b.id)?.t || b.t) - (Hist.get(a.id)?.t || a.t));
+  el.innerHTML = `${topbar('追番')}${fav.length ? `<div class="grid">${fav.map(o => {
+    const h = Hist.get(o.id); const pr = h?.dur ? Math.min(100, (h.pos || 0) / h.dur * 100) : 0;
+    return `<a class="bk" href="${h?.ep != null && getSrc(o.id) ? `#/p/${o.id}/${h.ep}` : `#/a/${o.id}`}"><div class="cv">${o.cover ? `<img src="${esc(o.cover)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(o.name)}</div>${pr ? `<div class="bar"><i style="width:${pr}%"></i></div>` : ''}</div><div class="ct">${esc(o.name)}</div><div class="cs">${h?.epName ? '看到 ' + esc(h.epName) : '还没开始看'}</div></a>`;
+  }).join('')}</div>` : '<div class="empty">还没有追番<br>在番剧详情页点「追番」就会出现在这里</div>'}${tabbar('#/f')}`;
+}
+
+/* ============ 详情 ============ */
+async function DetailView(el, id, live) {
+  el.innerHTML = `${topbar('', true)}<div class="empty"><span class="spin"></span>加载中…</div>`;
+  let s; try { s = await subject(id); } catch (e) { if (live()) { el.innerHTML = topbar('', true); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
+  if (!live()) return;
+  const h = Hist.get(id), src = getSrc(id);
+  const info = (s.infobox || []).filter(x => ['放送星期', '话数', '动画制作', '导演', '原作'].includes(x.key)).map(x => `${x.key}：${Array.isArray(x.value) ? x.value.map(v => v.v).join('、') : x.value}`);
+  el.innerHTML = `${topbar(titleOf(s), true)}
+    <div class="dh">${cover(imgOf(s), titleOf(s))}<div class="tx"><h2>${esc(titleOf(s))}</h2><div class="jp">${esc(s.name)}</div>
+      <div class="hint">${s.rating?.score ? `<b style="color:#ffd36b">★ ${s.rating.score}</b>　排名 #${s.rating.rank || '—'}<br>` : ''}${esc(s.date || '')} · ${s.total_episodes || s.eps || '?'} 话<br>${esc(info.slice(0, 3).join('\n')).replace(/\n/g, '<br>')}</div></div></div>
+    <div class="acts"><button class="btn pri" id="pl">${h?.ep != null && src ? `继续：${esc(h.epName || '第 ' + (h.ep + 1) + ' 集')}` : '选择播放源并观看'}</button><button class="btn" id="fv">${Fav.has(id) ? '已追番 ✓' : '追番'}</button></div>
+    <div class="chips">${(s.tags || []).slice(0, 8).map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}</div>
+    <div class="sum fold" id="sm">${esc(s.summary || '暂无简介')}</div>
+    ${src ? `<div class="sec">播放源：${esc(src.plugin)} · ${esc(src.name)}<small id="ch">换源</small></div><div class="eps" id="ep"><div class="hint" style="grid-column:1/-1"><span class="spin"></span>读取集数…</div></div>` : ''}
+    <div style="height:30px"></div>`;
+  $('#sm', el).onclick = e => e.currentTarget.classList.toggle('fold');
+  $('#fv', el).onclick = e => { e.target.textContent = Fav.toggle(s) ? '已追番 ✓' : '追番'; };
+  $('#pl', el).onclick = () => nav(h?.ep != null && src ? `#/p/${id}/${h.ep}` : (src ? `#/p/${id}/0` : `#/src/${id}`));
+  if (src) {
+    $('#ch', el).onclick = () => nav('#/src/' + id);
+    try {
+      const eps = await episodes(src); if (!live()) return;
+      const road = eps[src.road || 0] || eps[0];
+      $('#ep', el).innerHTML = (road?.episodes || []).map((e, i) => `<button data-i="${i}" class="${h?.ep === i ? 'cur' : (h && h.seen?.includes(i) ? 'seen' : '')}">${esc(e.name)}</button>`).join('') || '<div class="hint">这个源没有集数，试试换源</div>';
+      $('#ep', el).onclick = e => { const b = e.target.closest('[data-i]'); if (b) nav(`#/p/${id}/${b.dataset.i}`); };
+    } catch (e) { if (live()) $('#ep', el).innerHTML = `<div class="hint" style="grid-column:1/-1">读取集数失败：${esc(e.message)}</div>`; }
+  }
+}
+async function episodes(src) {
+  const k = 'e' + src.plugin + '|' + src.src; if (memo.has(k)) return memo.get(k);
+  let last; for (let i = 0; i < 2; i++) { try { const d = await kz(`/api/episodes?plugin=${encodeURIComponent(src.plugin)}&src=${encodeURIComponent(src.src)}`, 60000); memo.set(k, d.roads || []); return d.roads || []; } catch (e) { last = e; } }
+  throw last;
+}
+
+/* ============ 选择播放源：在已启用的源里并行搜索 ============ */
+async function SourceView(el, id, live) {
+  let s; try { s = await subject(id); } catch (e) { s = { id, name: '', name_cn: '' }; }
+  if (!live()) return;
+  const names = [...new Set([s.name_cn, s.name].filter(Boolean))];
+  el.innerHTML = `${topbar('选择播放源', true)}<div class="sbox"><input id="q" value="${esc(names[0] || '')}" placeholder="用什么名字去各个源里搜"><button class="btn pri" id="go">搜索</button></div>
+    <div class="hint" style="padding:0 16px 6px">在你启用的 ${enabled().length} 个源里同时搜索。结果的名字对得上就点进去；搜不到可以换个关键词（比如去掉"第二季"）。</div><div id="res"></div>`;
+  const res = $('#res', el); let gen = 0;
+  const run = async () => {
+    const q = $('#q', el).value.trim(); if (!q) return; const my = ++gen; res.innerHTML = '<div class="hint" id="pg" style="padding:6px 16px"></div>';
+    const list = [...enabled()], total = list.length; let done = 0, found = 0; const pg = $('#pg', el);
+    const upd = () => { if (pg.isConnected) pg.innerHTML = (done < total ? '<span class="spin"></span>' : '') + `已搜 ${done}/${total} 个源，${found} 个有结果`; };
+    upd();
+    const worker = async () => {
+      for (let p; (p = list.shift()) !== undefined;) {
+        try {
+          const d = await kz(`/api/search?plugin=${encodeURIComponent(p)}&keyword=${encodeURIComponent(q)}`, 40000);
+          if (my !== gen || !live()) return;
+          if (d.items?.length) { found++; res.insertAdjacentHTML('beforeend', `<div class="sg">${esc(p)}</div>` + d.items.slice(0, 6).map(it => `<div class="row" data-p="${esc(p)}" data-s="${esc(it.src)}" data-n="${esc(it.name)}" style="cursor:pointer"><span>${esc(it.name)}</span><small>选择 ›</small></div>`).join('')); }
+        } catch {}
+        done++; if (my === gen) upd();
+      }
+    };
+    await Promise.all([0, 1, 2, 3].map(worker));
+    if (my === gen && live() && !found) { upd(); res.insertAdjacentHTML('beforeend', '<div class="empty">所有源都没有搜到。换个关键词试试，或去「我的」里启用更多源。</div>'); }
+  };
+  $('#go', el).onclick = run; $('#q', el).onkeydown = e => { if (e.key === 'Enter') run(); };
+  res.onclick = async e => {
+    const r = e.target.closest('[data-p]'); if (!r) return;
+    const src = { plugin: r.dataset.p, src: r.dataset.s, name: r.dataset.n, road: 0 };
+    r.querySelector('small').innerHTML = '<span class="spin"></span>读取中';
+    try {
+      const roads = await episodes(src); if (!live()) return;
+      if (!roads.some(x => x.episodes?.length)) throw new Error('这个条目没有集数');
+      store.set('src.' + id, src);
+      const h = Hist.get(id); nav(`#/p/${id}/${h?.ep ?? 0}`, true);
+    } catch (er) { toast('这个源不行：' + er.message, 3500); r.querySelector('small').textContent = '选择 ›'; }
+  };
+  run();
+}
+
+/* ============ 播放 ============ */
+let hlsLib = null;
+function loadHls() {
+  return hlsLib || (hlsLib = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js'; s.onload = () => ok(window.Hls); s.onerror = () => { hlsLib = null; no(new Error('hls.js 加载失败')); }; document.head.appendChild(s); }));
+}
+async function PlayView(el, id, ep, live) {
+  const src = getSrc(id); if (!src) { nav('#/src/' + id, true); return; }
+  const s = await subject(id).catch(() => ({ id, name: src.name }));
+  if (!live()) return;
+  el.innerHTML = `${topbar(titleOf(s), true)}<div class="vbox"><video id="v" controls playsinline webkit-playsinline preload="auto"></video><div class="vmsg" id="vm"><span><span class="spin"></span>读取集数…</span></div></div><div id="pn"></div>`;
+  const v = $('#v', el), vm = $('#vm', el), pn = $('#pn', el);
+  let roads; try { roads = await episodes(src); } catch (e) { vm.innerHTML = `读取集数失败：${esc(e.message)}<br>可以点下面「换源」`; pn.innerHTML = '<div class="acts"><button class="btn" id="ch2">换源</button></div>'; $('#ch2', pn).onclick = () => nav('#/src/' + id); return; }
+  if (!live()) return;
+  const ri = Math.min(src.road || 0, roads.length - 1), list = roads[ri]?.episodes || [];
+  ep = Math.max(0, Math.min(ep, list.length - 1));
+  const cur = list[ep]; if (!cur) { vm.textContent = '没有这一集'; return; }
+  const h0 = Hist.get(id); const seen = new Set(h0?.seen || []);
+  const mode = store.get('pm', 'auto'), rate = store.get('rate', 1);
+  pn.innerHTML = `<div class="sec">${esc(cur.name)}<small id="ch">换源（${esc(src.plugin)}）</small></div>
+    ${roads.length > 1 ? `<div class="chips">${roads.map((r, i) => `<button class="chip${i === ri ? ' on' : ''}" data-r="${i}">${esc(r.name)}</button>`).join('')}</div>` : ''}
+    <div class="chips" id="rt">${[0.75, 1, 1.25, 1.5, 2].map(r => `<button class="chip${r === rate ? ' on' : ''}" data-rate="${r}">${r}x</button>`).join('')}<span style="flex:1"></span>${[['auto', '自动'], ['direct', '仅直连'], ['server', '仅服务器']].map(([k, n]) => `<button class="chip${mode === k ? ' on' : ''}" data-pm="${k}">${n}</button>`).join('')}</div>
+    <div class="hint" id="st" style="padding:0 16px 8px"></div>
+    <div class="eps" id="el">${list.map((e, i) => `<button data-i="${i}" class="${i === ep ? 'cur' : seen.has(i) ? 'seen' : ''}">${esc(e.name)}</button>`).join('')}</div><div style="height:30px"></div>`;
+  $('#ch', pn).onclick = () => nav('#/src/' + id);
+  $('#el', pn).onclick = e => { const b = e.target.closest('[data-i]'); if (b && +b.dataset.i !== ep) nav(`#/p/${id}/${b.dataset.i}`, true); };
+  pn.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { store.set('src.' + id, { ...src, road: +b.dataset.r }); nav(`#/p/${id}/${ep}`, true); });
+  pn.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => { store.set('rate', +b.dataset.rate); v.playbackRate = +b.dataset.rate; pn.querySelectorAll('[data-rate]').forEach(x => x.classList.toggle('on', x === b)); });
+  pn.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { store.set('pm', b.dataset.pm); nav(`#/p/${id}/${ep}`, true); });
+  const status = t => { const e = $('#st', pn); if (e) e.innerHTML = t; };
+  let hls = null, alive = true, saveT = 0, posAt = h0?.ep === ep ? (h0.pos || 0) : 0;
+  cleanup = () => { alive = false; saveProg(); try { v.pause(); } catch {} if (hls) { try { hls.destroy(); } catch {} } v.removeAttribute('src'); v.load(); };
+  const saveProg = () => { if (!v.duration || !isFinite(v.duration) || v.currentTime < 1) return; seen.add(ep); Hist.set(id, { ep, epName: cur.name, pos: v.currentTime, dur: v.duration, seen: [...seen], name: titleOf(s) }); };
+  v.ontimeupdate = () => { if (Date.now() - saveT > 4000) { saveT = Date.now(); saveProg(); } };
+  v.onended = () => { saveProg(); Hist.set(id, { pos: 0 }); if (ep + 1 < list.length) { toast('自动播放下一集'); nav(`#/p/${id}/${ep + 1}`, true); } };
+  Hist.set(id, { ep, epName: cur.name, name: titleOf(s) });
+
+  function attach(url, isHls) {
+    return new Promise(async (ok, no) => {
+      let done = false; const fin = (r, e) => { if (done) return; done = true; clearTimeout(t); v.onloadeddata = null; r ? ok() : no(e); };
+      const t = setTimeout(() => fin(false, new Error('15 秒内没有加载出画面')), 15000);
+      if (hls) { try { hls.destroy(); } catch {} hls = null; }
+      v.onloadeddata = () => fin(true); v.onerror = () => { if (!done) fin(false, new Error('视频无法加载')); else if (alive) status('⚠️ 播放出错：' + (v.error?.message || '')); };
+      const native = v.canPlayType('application/vnd.apple.mpegurl');
+      try {
+        if (isHls && !native) {
+          const H = await loadHls();
+          if (!H.isSupported()) return fin(false, new Error('这个浏览器不支持 HLS'));
+          hls = new H({ enableWorker: true });
+          hls.on(H.Events.ERROR, (_, d) => { if (d.fatal) { if (!done) fin(false, new Error('HLS ' + (d.details || d.type))); else if (d.type === H.ErrorTypes.NETWORK_ERROR) hls.startLoad(); else if (d.type === H.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); } });
+          hls.loadSource(url); hls.attachMedia(v);
+        } else { v.src = url; v.load(); }
+      } catch (e) { fin(false, e); }
+    });
+  }
+  async function play() {
+    vm.classList.remove('hide'); vm.innerHTML = '<span><span class="spin"></span>正在解析视频地址…<br><small>服务器要打开源站页面嗅探，一般 5～30 秒</small></span>';
+    let data, last;
+    for (let i = 0; i < 2 && alive; i++) {
+      try { data = await kz(`/api/resolve?plugin=${encodeURIComponent(src.plugin)}&episodeUrl=${encodeURIComponent(cur.src)}`, 70000); break; } catch (e) { last = e; if (alive) vm.innerHTML = `<span><span class="spin"></span>解析失败（${esc(e.message)}），重试中…</span>`; }
+    }
+    if (!alive || !live()) return;
+    if (!data) { vm.innerHTML = `解析失败：${esc(last?.message || '')}<br>可以点下面的集数重试，或「换源」`; return; }
+    const isHls = data.streamType === 'hls' || /\.m3u8/i.test(data.originalUrl || '');
+    const direct = data.originalUrl && !(location.protocol === 'https:' && /^http:/i.test(data.originalUrl)) ? data.originalUrl : null;
+    const viaSrv = KZ() + data.playUrl;
+    const plan = mode === 'direct' ? [['直连', direct]] : mode === 'server' ? [['服务器转发', viaSrv]] : [['直连', direct], ['服务器转发', viaSrv]];
+    for (const [name, url] of plan) {
+      if (!url || !alive) continue;
+      vm.innerHTML = `<span><span class="spin"></span>正在加载（${name}）…</span>`;
+      try { await attach(url, isHls); } catch (e) { status(`${name}失败：${esc(e.message)}`); continue; }
+      if (!alive) return;
+      vm.classList.add('hide'); v.playbackRate = rate; if (posAt > 5 && posAt < (v.duration || 1e9) - 15) { v.currentTime = posAt; toast('已跳到上次的位置'); }
+      status(`${esc(name)} · ${isHls ? 'HLS' : '视频'}　${name === '直连' ? '（流量走你自己的网络）' : '（流量经过北京服务器）'}`);
+      v.play().catch(() => {}); return;
+    }
+    vm.innerHTML = '这一集播放失败，换一集或「换源」试试';
+  }
+  play();
+}
+
+/* ============ 我的 ============ */
+function MeView(el, live) {
+  el.classList.add('tabv');
+  const hs = Object.values(Hist.all).filter(h => h.name).sort((a, b) => b.t - a.t).slice(0, 20);
+  el.innerHTML = `${topbar('我的')}
+    <div class="sec">解析服务（KazumiWeb）</div>
+    <div class="row" style="display:block"><input type="text" id="ku" value="${esc(KZ())}"><small>手机要开着 Tailscale 才连得上。视频流量默认走你自己的网络。</small></div>
+    <div class="row"><span id="ks" class="hint">未检测</span><button class="btn" id="kt">检测连接</button></div>
+    <div class="sec">启用的播放源 <small id="es">管理</small></div><div class="hint" style="padding:0 16px 8px">当前启用 ${enabled().length} 个：${esc(enabled().join('、'))}</div>
+    <div class="sec">最近观看</div>${hs.length ? hs.map(h => `<a class="row" href="#/a/${h.id}"><span>${esc(h.name)}<small>${esc(h.epName || '')}</small></span></a>`).join('') : '<div class="hint" style="padding:0 16px 8px">还没有记录</div>'}
+    <div class="row"><span>清除所有本机数据<small>追番、进度、选择的源</small></span><button class="btn" id="cl">清除</button></div>
+    <p class="hint" style="padding:6px 20px 24px">v${APP_VER} · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')} · 返回栈 ${ST.filter(Boolean).length} 层<br>番剧资料来自 Bangumi；视频来自你启用的第三方播放源，本应用不存储任何视频。</p>${tabbar('#/me')}`;
+  $('#ku', el).onchange = e => { store.set('kz', e.target.value.trim()); toast('已保存'); };
+  $('#kt', el).onclick = async () => {
+    const s = $('#ks', el); s.innerHTML = '<span class="spin"></span>检测中…'; const t0 = Date.now();
+    try { const l = await kz('/api/plugins', 15000); s.textContent = `✅ 可用，已安装 ${l.length} 条规则（${Date.now() - t0}ms）`; } catch (e) { s.textContent = '❌ ' + e.message; }
+  };
+  $('#cl', el).onclick = () => { if (confirm('清除追番、观看进度和已选的播放源？')) { Object.keys(localStorage).filter(k => k.startsWith('az.')).forEach(k => localStorage.removeItem(k)); render(); } };
+  $('#es', el).onclick = async () => {
+    const box = document.createElement('div'); box.style.cssText = 'padding:0 14px 10px'; $('#es', el).parentElement.after(box); box.innerHTML = '<span class="spin"></span>读取规则列表…';
+    try {
+      const all = (await kz('/api/plugins', 20000)).map(p => p.name).sort((a, b) => a.localeCompare(b)); const on = new Set(enabled());
+      box.innerHTML = `<div class="chips" style="padding:0">${all.map(n => `<button class="chip${on.has(n) ? ' on' : ''}" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div><div class="hint" style="padding-top:6px">点选启用/停用。启用得越多，选源时搜索越慢；很多规则在北京服务器上连不上。</div>`;
+      box.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.classList.toggle('on'); store.set('en', [...box.querySelectorAll('.chip.on')].map(x => x.dataset.n)); };
+    } catch (e) { box.textContent = '读取失败：' + e.message; }
+  };
+}
+
+/* ============ 启动 / 自动更新 ============ */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let lastChk = 0, updating = false;
+async function checkUpdate(force) {
+  if (updating || !navigator.onLine || (!force && Date.now() - lastChk < 60e3)) return;
+  lastChk = Date.now();
+  try {
+    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).v;
+    if (!(v > APP_VER) || sessionStorage.getItem('upd') === String(v)) return;
+    sessionStorage.setItem('upd', String(v)); updating = true;
+    toast(`发现新版本 v${v}，正在更新…`, 4000);
+    await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update();
+    location.reload();
+  } catch {}
+}
+checkUpdate(true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+restoreLast();
+render();
+</script>
+</body>
+</html>
