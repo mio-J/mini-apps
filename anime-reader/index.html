@@ -28,6 +28,7 @@ a{color:inherit;text-decoration:none}
 .ib{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--card);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 8px}
 .chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.off{opacity:.38}
 .chip.on{background:linear-gradient(135deg,var(--accent),#c85a98);color:#2a0a1a;font-weight:700}
 .btn{border:0;border-radius:12px;padding:11px 18px;background:var(--card);cursor:pointer;font-size:15px}
 .btn.pri{background:linear-gradient(135deg,var(--accent),#c85a98);color:#2a0a1a;font-weight:700}
@@ -85,7 +86,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 2;
+const APP_VER = 3;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -460,8 +461,8 @@ function MeView(el, live) {
     const box = document.createElement('div'); box.style.cssText = 'padding:0 14px 10px'; $('#es', el).parentElement.after(box); box.innerHTML = '<span class="spin"></span>读取规则列表…';
     try {
       const all = (await kz('/api/plugins', 20000)).map(p => p.name).sort((a, b) => a.localeCompare(b)); const on = new Set(enabled());
-      box.innerHTML = `<div class="chips" style="padding:0">${[...GOOD.filter(n => all.includes(n)), ...all.filter(n => !GOOD.includes(n))].map(n => `<button class="chip${on.has(n) ? ' on' : ''}" data-n="${esc(n)}">${GOOD.includes(n) ? '✅ ' : ''}${esc(n)}</button>`).join('')}</div><div class="hint" style="padding-top:6px">✅ 是实测能播的。其余的在北京服务器上大多解析超时（实测 18 个里只有 4 个能用），启用后选源会变慢。</div>`;
-      box.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.classList.toggle('on'); store.set('en2', [...box.querySelectorAll('.chip.on')].map(x => x.dataset.n)); };
+      box.innerHTML = `<div class="chips" style="padding:0">${[...GOOD.filter(n => all.includes(n)), ...all.filter(n => !GOOD.includes(n))].map(n => `<button class="chip${on.has(n) ? ' on' : GOOD.includes(n) ? '' : ' off'}" data-n="${esc(n)}">${GOOD.includes(n) ? '✅ ' : ''}${esc(n)}</button>`).join('')}</div><div class="hint" style="padding-top:6px">✅ 是实测能播的。灰色的在北京服务器上解析不出视频，默认不可用；真要试可以点一下，会再确认。</div>`;
+      box.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; if (b.classList.contains('off') && !confirm('这个源实测解析不出视频（多数会超时）。仍要启用吗？')) return; b.classList.remove('off'); b.classList.toggle('on'); store.set('en2', [...box.querySelectorAll('.chip.on')].map(x => x.dataset.n)); };
     } catch (e) { box.textContent = '读取失败：' + e.message; }
   };
 }
