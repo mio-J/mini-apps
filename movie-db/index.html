@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14120d">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="影库">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png" type="image/png">
+<title>影库</title>
+<style>
+:root{--bg:#14120d;--bg2:#1d1a13;--card:rgba(255,255,255,.07);--fg:#f4efe3;--dim:#a39b88;--accent:#f5b83d;--line:rgba(255,255,255,.09);
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;background:var(--bg);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.view.tabv{padding-bottom:calc(64px + var(--sb))}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) 14px 10px;background:linear-gradient(var(--bg) 72%,rgba(20,18,13,0));min-height:52px}
+.top h1{margin:0;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--card);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 8px}
+.chips.row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.chips.row::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:6px 13px;border-radius:99px;background:var(--card);border:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.on{background:linear-gradient(135deg,var(--accent),#d48a14);color:#2a1a00;font-weight:700}
+.btn{border:0;border-radius:12px;padding:11px 18px;background:var(--card);cursor:pointer;font-size:15px}
+.btn.pri{background:linear-gradient(135deg,var(--accent),#d48a14);color:#2a1a00;font-weight:700}
+.sec{padding:14px 16px 8px;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
+.sec small{font-weight:400;color:var(--dim);font-size:12.5px}
+.lab{padding:2px 16px 4px;font-size:12px;color:var(--dim)}
+.hint{color:var(--dim);font-size:13px;line-height:1.6}
+.empty{padding:50px 24px;text-align:center;color:var(--dim);line-height:1.8}
+.sbox{display:flex;gap:8px;padding:0 14px 8px}
+.sbox input,.fi{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px;outline:none;width:100%}
+.sbox input:focus,.fi:focus{border-color:var(--accent)}
+.sbox .btn{padding:0 16px;height:42px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px;padding:0 14px}
+.hs{display:flex;gap:11px;overflow-x:auto;padding:0 14px 6px;scrollbar-width:none}.hs::-webkit-scrollbar{display:none}
+.hs .bk{flex:none;width:106px}
+.bk{display:block;min-width:0;position:relative}
+.cv{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#2a261b,#383122)}
+.cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}.cv img.ok{opacity:1}
+.cv .ph{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:13px;font-weight:700;color:#c9b27a;line-height:1.3}
+.bk .ct{margin-top:6px;font-size:13px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bk .cs{margin-top:2px;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score{position:absolute;left:5px;bottom:5px;background:rgba(0,0,0,.66);color:var(--accent);font-size:11.5px;font-weight:800;padding:1px 6px;border-radius:99px}
+.tag{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.66);font-size:10.5px;padding:1px 6px;border-radius:99px}
+.li{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.li .cv{width:64px;flex:none;border-radius:6px}
+.li .tx{flex:1;min-width:0}.li b{font-size:15.5px;display:block;line-height:1.3}
+.li .sm{color:var(--dim);font-size:12.5px;margin-top:4px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hero{position:relative;height:210px;background:#222 center/cover no-repeat}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(20,18,13,.2),var(--bg))}
+.hero .top{position:absolute;left:0;right:0;background:none}
+.dh{display:flex;gap:14px;padding:0 16px 8px;margin-top:-70px;position:relative;z-index:2}
+.dh .cv{width:112px;flex:none;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.dh .tx{flex:1;min-width:0;padding-top:72px}.dh h2{margin:0 0 4px;font-size:19px;line-height:1.3}
+.dh .jp{color:var(--dim);font-size:12.5px;margin-bottom:6px}
+.rate{display:flex;align-items:baseline;gap:8px;padding:4px 16px 8px}
+.rate b{font-size:30px;color:var(--accent);line-height:1}.rate span{color:var(--dim);font-size:12.5px}
+.bars{padding:0 16px 8px}.bars div{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);height:14px}
+.bars i{display:block;height:6px;border-radius:3px;background:var(--accent);opacity:.8}
+.sum{padding:4px 16px 8px;font-size:14px;line-height:1.8;color:#e0d9c8;white-space:pre-wrap}
+.sum.fold{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.acts{display:flex;gap:10px;padding:6px 16px 10px;flex-wrap:wrap}.acts .btn{flex:1;padding:11px 8px;min-width:90px;text-align:center}
+.facts{padding:0 16px 6px;display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px}.facts dt{color:var(--dim)}.facts dd{margin:0}
+.cast{display:flex;gap:12px;overflow-x:auto;padding:0 14px 6px;scrollbar-width:none}.cast::-webkit-scrollbar{display:none}
+.cast a{flex:none;width:78px;text-align:center}
+.cast .av{width:78px;height:78px;border-radius:50%;background:#383122 center/cover no-repeat;margin-bottom:5px}
+.cast b{display:block;font-size:12px;line-height:1.3}.cast small{color:var(--dim);font-size:11px;display:block;line-height:1.3}
+.rv{margin:0 14px 10px;padding:12px 14px;background:var(--card);border-radius:12px}
+.rv h4{margin:0 0 6px;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}.rv h4 em{font-style:normal;color:var(--accent)}
+.rv p{margin:0;font-size:13px;line-height:1.7;color:#d8d1bf;white-space:pre-wrap}
+.rv p.fold{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.prov{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 6px;align-items:center}.prov img{width:38px;height:38px;border-radius:8px}
+.prov small{color:var(--dim);width:100%;font-size:12px}
+.vid{position:relative;margin:0 14px 10px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000 center/cover no-repeat;display:grid;place-items:center;cursor:pointer}
+.vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vid span{width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;font-size:24px}
+.links{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 10px}.links a{padding:7px 13px;border-radius:99px;background:var(--card);font-size:13px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);font-size:15px}
+.row small{color:var(--dim);font-size:12.5px;display:block;margin-top:2px}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:rgba(29,26,19,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding-bottom:var(--sb)}
+.tabbar a{flex:1;text-align:center;padding:8px 0 7px;font-size:11px;color:var(--dim)}
+.tabbar a b{display:block;font-size:20px;line-height:1.2;font-weight:400}
+.tabbar a.on{color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:calc(86px + var(--sb));transform:translate(-50%,12px);background:rgba(0,0,0,.82);color:#fff;padding:9px 16px;border-radius:99px;font-size:13.5px;max-width:86vw;text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--dim);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.setup{padding:20px 22px;line-height:1.8;font-size:14px}.setup ol{padding-left:20px;margin:8px 0 14px}.setup code{background:var(--card);padding:1px 6px;border-radius:5px;font-size:12.5px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+/* ============ 基础工具 ============ */
+const APP_VER = 1;
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('mv.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('mv.' + k, JSON.stringify(v)); } catch {} },
+};
+let toastT;
+function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+
+/* ============ 数据：TMDB（手机直连，接口带跨域头；Key 由用户在「我的」里填写，只保存在本机） ============ */
+const API = 'https://api.themoviedb.org/3', IMG = 'https://image.tmdb.org/t/p/';
+const KEY = () => String(store.get('key', '')).trim();
+const REGION = () => store.get('region', 'JP');
+class NoKey extends Error { constructor() { super('还没有填写 TMDB API Key'); this.code = 'nokey'; } }
+const memo = new Map();
+async function tmdb(path, params = {}, ttl = 10 * 60e3) {
+  const k = KEY(); if (!k) throw new NoKey();
+  const q = new URLSearchParams({ language: 'zh-CN', ...params }), headers = {};
+  if (k.startsWith('eyJ')) headers.Authorization = 'Bearer ' + k; else q.set('api_key', k);
+  const url = API + path + '?' + q, hit = memo.get(url);
+  if (hit && Date.now() - hit.t < ttl) return hit.v;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+  try {
+    const r = await fetch(url, { headers, signal: c.signal });
+    const j = await r.json().catch(() => null);
+    if (r.status === 401) { const e = new Error('API Key 无效，请到「我的」里检查'); e.code = 'nokey'; throw e; }
+    if (!r.ok) throw new Error(j?.status_message || 'HTTP ' + r.status);
+    memo.set(url, { t: Date.now(), v: j }); return j;
+  } catch (e) { if (e.code) throw e; throw new Error(e.name === 'AbortError' ? '请求超时' : e.message === 'Failed to fetch' ? '连不上 TMDB（检查网络）' : e.message); }
+  finally { clearTimeout(t); }
+}
+const poster = (p, w = 'w342') => p ? `${IMG}${w}${p}` : '';
+const yearOf = o => (o.release_date || '').slice(0, 4);
+const star = o => o.vote_count ? o.vote_average.toFixed(1) : '';
+const fmtMin = m => m ? (m >= 60 ? Math.floor(m / 60) + ' 小时 ' : '') + (m % 60 ? m % 60 + ' 分' : '') : '';
+const money = n => n >= 1e8 ? (n / 1e8).toFixed(1) + ' 亿美元' : n >= 1e4 ? Math.round(n / 1e4) + ' 万美元' : n + ' 美元';
+let GEN = store.get('gen', null);
+async function genres() { if (GEN) return GEN; const d = await tmdb('/genre/movie/list', {}, 864e5); GEN = d.genres; store.set('gen', GEN); return GEN; }
+
+/* ============ 本地数据：想看 / 看过 / 我的评分 ============ */
+const Lib = {
+  get all() { return store.get('lib', {}); },
+  get(id) { return this.all[id]; },
+  set(m, patch) { const a = this.all; a[m.id] = Object.assign(a[m.id] || { id: m.id, title: m.title, poster: m.poster_path, year: yearOf(m), score: star(m) }, patch, { t: Date.now() }); if (!a[m.id].want && !a[m.id].seen && !a[m.id].my) delete a[m.id]; store.set('lib', a); },
+};
+
+/* ============ 视图基础 ============ */
+let RT = 0, cleanup = null;
+const cover = (url, name, extra = '') => `<div class="cv">${url ? `<img src="${esc(url)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(name)}</div>${extra}</div>`;
+const topbar = (title, back, right = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${right}</div>`;
+const tabbar = cur => `<nav class="tabbar">${[['#/', '发现', '🎬'], ['#/d', '筛选', '🧭'], ['#/s', '搜索', '🔍'], ['#/f', '片单', '🔖'], ['#/me', '我的', '⚙️']].map(([h, n, i]) => `<a href="${h}" class="${cur === h ? 'on' : ''}"><b>${i}</b>${n}</a>`).join('')}</nav>`;
+const card = m => { const lb = Lib.get(m.id); return `<a class="bk" href="#/m/${m.id}">${cover(poster(m.poster_path), m.title, (star(m) ? `<span class="score">★ ${star(m)}</span>` : '') + (lb?.seen ? '<span class="tag">看过</span>' : lb?.want ? '<span class="tag">想看</span>' : ''))}<div class="ct">${esc(m.title)}</div><div class="cs">${esc(yearOf(m))}</div></a>`; };
+function err(el, e, retry) {
+  if (e.code === 'nokey') return setup(el, e.message);
+  el.innerHTML = `<div class="empty">加载失败：${esc(e.message)}<br><br><button class="btn" id="rt">重试</button></div>`; const b = $('#rt', el); if (b) b.onclick = retry;
+}
+function setup(el, msg) {
+  el.innerHTML = `<div class="setup"><h2 style="margin:0 0 6px">先填一个 TMDB API Key</h2><div class="hint">${esc(msg || '')}</div>
+    <ol><li>打开 <a class="chip" href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">注册 TMDB（免费）</a>，注册并验证邮箱</li>
+    <li>登录后打开 <a class="chip" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">设置 → API</a>，申请 Developer（用途选个人、随便写几句）</li>
+    <li>复制页面里的 <code>API Key</code>（32 位）或 <code>API 读访问令牌</code>（以 eyJ 开头），粘贴到下面</li></ol>
+    <input class="fi" id="kk" placeholder="粘贴 API Key" autocapitalize="off" autocomplete="off" spellcheck="false"><div style="height:10px"></div><button class="btn pri" id="ks" style="width:100%">保存并开始</button>
+    <p class="hint">Key 只保存在这台设备的浏览器里，不会上传到别处。</p></div>`;
+  $('#ks', el).onclick = () => { const v = $('#kk', el).value.trim(); if (v.length < 20) return toast('这个 Key 看起来不对'); store.set('key', v); memo.clear(); render(); };
+}
+function render() {
+  const tok = ++RT;
+  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  const el = $('#app'); el.innerHTML = '';
+  const v = document.createElement('div'); v.className = 'view'; el.appendChild(v);
+  const p = (location.hash || '#/').slice(2).split('/');
+  const seg = i => decodeURIComponent(p[i] || '');
+  const live = () => tok === RT && v.isConnected;
+  if (p[0] === 'me') MeView(v);
+  else if (!KEY()) { v.classList.add('tabv'); setup(v, ''); v.insertAdjacentHTML('beforeend', tabbar(p[0] === '' ? '#/' : '#/' + p[0])); }
+  else if (p[0] === 'm') DetailView(v, +p[1], live);
+  else if (p[0] === 'pe') PersonView(v, +p[1], live);
+  else if (p[0] === 'l') ListView(v, seg(1), live);
+  else if (p[0] === 'd') DiscoverView(v, live);
+  else if (p[0] === 's') SearchView(v, seg(1), seg(2) || 'movie', live);
+  else if (p[0] === 'f') LibView(v);
+  else HomeView(v, live);
+  v.scrollTop = 0;
+  saveLast();
+}
+
+/* ============ 导航栈（与 JM/追番一致） ============ */
+const isTabHash = h => /^#\/(d|s|f|me)?(\/|$)/.test(h || '#/');
+function nav(hash, replace) {
+  const d = (history.state?.d || 0) + (replace ? 0 : 1);
+  history[replace ? 'replaceState' : 'pushState']({ d }, '', hash);
+  render();
+}
+function back() { if ((history.state?.d || 0) > 0) history.back(); else nav('#/', true); }
+addEventListener('popstate', render);
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-back]')) { e.preventDefault(); back(); return; }
+  const a = e.target.closest('a[href^="#/"]');
+  if (!a || e.defaultPrevented) return;
+  e.preventDefault();
+  const h = a.getAttribute('href');
+  if (h === (location.hash || '#/')) return;
+  nav(h, isTabHash(h) && isTabHash(location.hash));
+});
+let ST = store.get('stack', []);
+function saveLast() {
+  const h = location.hash || '#/', d = history.state?.d || 0;
+  ST.length = Math.min(ST.length, d); ST[d] = h; store.set('stack', ST);
+  store.set('last', { h, t: Date.now() });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+addEventListener('pagehide', saveLast);
+let PEND = null;
+function deferStack(st) {
+  history.replaceState({ d: st.length - 1 }, '', st[st.length - 1]);
+  PEND = st.length > 1 ? st : null;
+  if (PEND) toast('已回到上次的页面。碰一下屏幕之后，左滑返回才会回到上一级', 5000);
+}
+function materializeStack() {
+  const st = PEND; PEND = null; if (!st) return;
+  if ((history.state?.d ?? -1) !== st.length - 1 || location.hash !== st[st.length - 1]) return;
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+}
+['touchend', 'pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, materializeStack, { capture: true, passive: true }));
+['touchstart', 'pointerdown'].forEach(t => addEventListener(t, () => { if (navigator.userActivation?.isActive) materializeStack(); }, { capture: true, passive: true }));
+function rebuildFromSaved() {
+  if (!location.hash || location.hash === '#' || location.hash === '#/' || history.length > 1) return false;
+  const st = ST.filter(Boolean), cur = location.hash;
+  if (st.length < 2 || st[st.length - 1] !== cur) return false;
+  deferStack(st); ST = st; return true;
+}
+function restoreLast() {
+  if (rebuildFromSaved()) return;
+  const l = store.get('last', null);
+  if (!l || !l.h || l.h === '#/' || Date.now() - l.t > 7 * 864e5) return;
+  if (location.hash && location.hash !== '#' && location.hash !== '#/') return;
+  let st = ST.filter(Boolean);
+  if (!st.length || st[st.length - 1] !== l.h) st = [l.h];
+  if (!isTabHash(st[0])) st.unshift('#/');
+  deferStack(st); ST = st;
+}
+
+/* ============ 发现：热映 / 趋势 / 榜单 / 个性化推荐 ============ */
+const LISTS = {
+  trending: ['本周趋势', '/trending/movie/week', {}],
+  now_playing: ['正在热映', '/movie/now_playing', () => ({ region: REGION() })],
+  upcoming: ['即将上映', '/movie/upcoming', () => ({ region: REGION() })],
+  popular: ['热门', '/movie/popular', {}],
+  top_rated: ['高分榜', '/movie/top_rated', {}],
+  top_zh: ['华语高分', '/discover/movie', { with_original_language: 'zh', sort_by: 'vote_average.desc', 'vote_count.gte': 300 }],
+  top_ja: ['日本高分', '/discover/movie', { with_original_language: 'ja', sort_by: 'vote_average.desc', 'vote_count.gte': 500 }],
+  top_ko: ['韩国高分', '/discover/movie', { with_original_language: 'ko', sort_by: 'vote_average.desc', 'vote_count.gte': 500 }],
+  top_anim: ['动画高分', '/discover/movie', { with_genres: '16', sort_by: 'vote_average.desc', 'vote_count.gte': 1000 }],
+  box: ['票房榜', '/discover/movie', { sort_by: 'revenue.desc', 'vote_count.gte': 1000 }],
+};
+const listArgs = k => { const [n, path, pr] = LISTS[k]; return [n, path, typeof pr === 'function' ? pr() : pr]; };
+async function HomeView(el, live) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('影库')}<div id="hm"><div class="empty"><span class="spin"></span>加载中…</div></div>${tabbar('#/')}`;
+  const hm = $('#hm', el);
+  const row = (k, title, items, more = true) => items?.length ? `<div class="sec">${esc(title)}${more ? `<a href="#/l/${k}"><small>更多 ›</small></a>` : ''}</div><div class="hs">${items.slice(0, 14).map(card).join('')}</div>` : '';
+  const order = ['now_playing', 'trending', 'upcoming', 'top_rated', 'top_zh', 'top_ja', 'top_anim'];
+  try {
+    const first = await Promise.all(order.slice(0, 3).map(k => { const [, p, pr] = listArgs(k); return tmdb(p, pr); }));
+    if (!live()) return;
+    // 个性化：根据「想看/看过」里最近的几部取相似推荐
+    const mine = Object.values(Lib.all).sort((a, b) => b.t - a.t).slice(0, 3);
+    let rec = [];
+    if (mine.length) { const rs = await Promise.all(mine.map(m => tmdb(`/movie/${m.id}/recommendations`).catch(() => ({ results: [] })))); const seen = new Set(Object.keys(Lib.all).map(Number)); const map = new Map(); rs.forEach(r => (r.results || []).forEach(x => { if (!seen.has(x.id) && x.poster_path && !map.has(x.id)) map.set(x.id, x); })); rec = [...map.values()].sort((a, b) => b.vote_average * Math.log(b.vote_count + 2) - a.vote_average * Math.log(a.vote_count + 2)); }
+    if (!live()) return;
+    hm.innerHTML = `<div class="chips row">${[['top_rated', '高分榜'], ['popular', '热门'], ['box', '票房榜'], ['top_zh', '华语'], ['top_ja', '日本'], ['top_ko', '韩国'], ['top_anim', '动画']].map(([k, n]) => `<a class="chip" href="#/l/${k}">${n}</a>`).join('')}</div>`
+      + row('rec', '为你推荐', rec, false).replace('<a href="#/l/rec">', '<a>')
+      + row('now_playing', `正在热映（${REGION()}）`, first[0].results) + row('trending', '本周趋势', first[1].results) + row('upcoming', `即将上映（${REGION()}）`, first[2].results) + '<div id="more"></div>';
+    for (const k of order.slice(3)) {
+      const [n, p, pr] = listArgs(k);
+      tmdb(p, pr).then(d => { if (live()) $('#more', hm).insertAdjacentHTML('beforebegin', row(k, n, d.results)); }).catch(() => {});
+    }
+  } catch (e) { if (live()) err(hm, e, render); }
+}
+
+/* ============ 榜单（无限加载） ============ */
+function infinite(el, fetchPage, renderItems, live) {
+  let page = 1, busy = false, end = false;
+  el.innerHTML = '<div class="grid" id="g"></div><div class="empty" id="mo"><span class="spin"></span>加载中…</div>';
+  const g = $('#g', el), mo = $('#mo', el);
+  const load = async () => {
+    if (busy || end || !live()) return; busy = true;
+    try {
+      const d = await fetchPage(page); if (!live()) return;
+      const items = (d.results || []).filter(x => x.poster_path || x.profile_path || x.title);
+      g.insertAdjacentHTML('beforeend', renderItems(items));
+      if (page === 1 && !items.length) { mo.innerHTML = '没有符合条件的电影'; end = true; }
+      else if (page >= Math.min(d.total_pages || 1, 25)) { mo.remove(); end = true; } else { page++; mo.innerHTML = '<span class="spin"></span>加载更多…'; }
+    } catch (e) { if (live()) { mo.innerHTML = `加载失败：${esc(e.message)}<br><br><button class="btn" id="mr">重试</button>`; $('#mr', mo).onclick = () => { busy = false; load(); }; } }
+    busy = false; if (!end && live()) setTimeout(check, 50);
+  };
+  const root = el.closest('.view') || el;
+  const check = () => { if (end || busy || !mo.isConnected) return; const r = mo.getBoundingClientRect(); if (r.top < innerHeight + 400) load(); };
+  root.addEventListener('scroll', check, { passive: true });
+  const prev = cleanup; cleanup = () => { root.removeEventListener('scroll', check); prev && prev(); };
+  load();
+}
+function ListView(el, k, live) {
+  if (!LISTS[k]) { nav('#/', true); return; }
+  const [n, path, pr] = listArgs(k);
+  el.innerHTML = `${topbar(n, true)}<div id="b"></div>`;
+  infinite($('#b', el), p => tmdb(path, { ...pr, page: p }), its => its.map(card).join(''), live);
+}
+
+/* ============ 筛选 ============ */
+const SORTS = [['popularity.desc', '热度'], ['vote_average.desc', '评分'], ['primary_release_date.desc', '最新上映'], ['revenue.desc', '票房']];
+const ERAS = [['', '不限'], ['2020-2029', '2020s'], ['2010-2019', '2010s'], ['2000-2009', '2000s'], ['1990-1999', '90年代'], ['1980-1989', '80年代'], ['1900-1979', '更早']];
+const LANGS = [['', '不限'], ['zh', '华语'], ['cn', '粤语'], ['ja', '日语'], ['ko', '韩语'], ['en', '英语'], ['fr', '法语'], ['de', '德语'], ['es', '西语'], ['th', '泰语'], ['hi', '印地语']];
+const MINS = [[0, '不限'], [6, '6+'], [7, '7+'], [8, '8+']];
+async function DiscoverView(el, live) {
+  el.classList.add('tabv');
+  const f = Object.assign({ g: [], era: '', lang: '', sort: 'popularity.desc', min: 0 }, store.get('df', {}));
+  let gs = []; try { gs = await genres(); } catch (e) { if (live()) { el.innerHTML = topbar('筛选'); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
+  if (!live()) return;
+  const chips = (key, list, multi) => `<div class="chips row" data-k="${key}">${list.map(([v, n]) => `<button class="chip${multi ? (f[key].includes(v) ? ' on' : '') : (String(f[key]) === String(v) ? ' on' : '')}" data-v="${esc(v)}">${esc(n)}</button>`).join('')}</div>`;
+  el.innerHTML = `${topbar('筛选', false, '<button class="chip" id="rs">重置</button>')}
+    <div class="lab">排序</div>${chips('sort', SORTS)}<div class="lab">类型（可多选）</div>${chips('g', gs.map(x => [x.id, x.name]), true)}
+    <div class="lab">年代</div>${chips('era', ERAS)}<div class="lab">语言 / 地区</div>${chips('lang', LANGS)}<div class="lab">最低评分</div>${chips('min', MINS)}
+    <div id="res" style="margin-top:6px"></div>${tabbar('#/d')}`;
+  const run = () => {
+    store.set('df', f);
+    const p = { sort_by: f.sort, include_adult: 'false' };
+    if (f.g.length) p.with_genres = f.g.join(',');
+    if (f.era) { const [a, b] = f.era.split('-'); p['primary_release_date.gte'] = a + '-01-01'; p['primary_release_date.lte'] = b + '-12-31'; }
+    if (f.lang) p.with_original_language = f.lang;
+    if (f.min) p['vote_average.gte'] = f.min;
+    if (f.sort === 'vote_average.desc') p['vote_count.gte'] = f.min ? 200 : 500; else if (f.sort === 'revenue.desc') p['vote_count.gte'] = 300; else p['vote_count.gte'] = 20;
+    if (f.sort === 'primary_release_date.desc') p['primary_release_date.lte'] = new Date().toISOString().slice(0, 10);
+    infinite($('#res', el), pg => tmdb('/discover/movie', { ...p, page: pg }), its => its.map(card).join(''), live);
+  };
+  el.querySelectorAll('.chips[data-k]').forEach(box => box.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b) return; const k = box.dataset.k, v = b.dataset.v;
+    if (k === 'g') { const n = +v; f.g = f.g.includes(n) ? f.g.filter(x => x !== n) : [...f.g, n]; b.classList.toggle('on'); }
+    else { f[k] = k === 'min' ? +v : v; box.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); }
+    run();
+  });
+  $('#rs', el).onclick = () => { store.set('df', {}); render(); };
+  run();
+}
+
+/* ============ 搜索（电影 / 影人） ============ */
+function SearchView(el, kw, type, live) {
+  el.classList.add('tabv');
+  el.innerHTML = `${topbar('搜索')}<div class="sbox"><input id="q" type="search" placeholder="电影名 / 导演 / 演员" value="${esc(kw)}" enterkeyhint="search"><button class="btn pri" id="go">搜索</button></div>
+    ${kw ? `<div class="chips"><a class="chip${type === 'movie' ? ' on' : ''}" href="#/s/${encodeURIComponent(kw)}/movie">电影</a><a class="chip${type === 'person' ? ' on' : ''}" href="#/s/${encodeURIComponent(kw)}/person">影人</a></div>` : ''}<div id="res"></div>${tabbar('#/s')}`;
+  const go = () => { const v = $('#q', el).value.trim(); if (v) nav('#/s/' + encodeURIComponent(v) + '/' + type, true); };
+  $('#go', el).onclick = go; $('#q', el).onkeydown = e => { if (e.key === 'Enter') go(); };
+  const res = $('#res', el);
+  if (!kw) { const h = store.get('qh', []); res.innerHTML = h.length ? `<div class="sec">最近搜索<small id="cl">清空</small></div><div class="chips">${h.map(x => `<a class="chip" href="#/s/${encodeURIComponent(x)}/movie">${esc(x)}</a>`).join('')}</div>` : '<div class="empty">输入电影名、导演或演员</div>'; const c = $('#cl', el); if (c) c.onclick = () => { store.set('qh', []); render(); }; return; }
+  store.set('qh', [kw, ...store.get('qh', []).filter(x => x !== kw)].slice(0, 12));
+  res.innerHTML = '<div class="empty"><span class="spin"></span>搜索中…</div>';
+  const run = async () => {
+    try {
+      const d = await tmdb(type === 'person' ? '/search/person' : '/search/movie', { query: kw, include_adult: 'false' }); if (!live()) return;
+      const l = d.results || [];
+      if (!l.length) { res.innerHTML = '<div class="empty">没有找到</div>'; return; }
+      res.innerHTML = type === 'person'
+        ? l.map(p => `<a class="li" href="#/pe/${p.id}">${cover(poster(p.profile_path), p.name)}<div class="tx"><b>${esc(p.name)}</b><div class="hint">${esc(p.known_for_department || '')}</div><div class="sm">${esc((p.known_for || []).map(x => x.title || x.name).join('、'))}</div></div></a>`).join('')
+        : l.map(m => `<a class="li" href="#/m/${m.id}">${cover(poster(m.poster_path), m.title)}<div class="tx"><b>${esc(m.title)}${m.release_date ? ` <span class="hint">(${esc(yearOf(m))})</span>` : ''}</b><div class="hint">${star(m) ? '★ ' + star(m) + '　' : ''}${m.original_title !== m.title ? esc(m.original_title) : ''}</div><div class="sm">${esc(m.overview || '')}</div></div></a>`).join('');
+    } catch (e) { if (live()) err(res, e, run); }
+  };
+  run();
+}
+
+/* ============ 片单 ============ */
+function LibView(el) {
+  el.classList.add('tabv');
+  const tab = store.get('lt', 'want'), all = Object.values(Lib.all);
+  const items = all.filter(x => tab === 'my' ? x.my : tab === 'seen' ? x.seen : x.want).sort((a, b) => b.t - a.t);
+  el.innerHTML = `${topbar('片单')}<div class="chips">${[['want', '想看'], ['seen', '看过'], ['my', '我打过分']].map(([k, n]) => `<button class="chip${tab === k ? ' on' : ''}" data-t="${k}">${n}（${all.filter(x => k === 'my' ? x.my : k === 'seen' ? x.seen : x.want).length}）</button>`).join('')}</div>
+    ${items.length ? `<div class="grid">${items.map(x => `<a class="bk" href="#/m/${x.id}">${cover(poster(x.poster), x.title, x.my ? `<span class="score">我 ${x.my}</span>` : '')}<div class="ct">${esc(x.title)}</div><div class="cs">${esc(x.year || '')}</div></a>`).join('')}</div>` : '<div class="empty">这里还是空的<br>在电影详情页点「想看」或「看过」</div>'}${tabbar('#/f')}`;
+  el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { store.set('lt', b.dataset.t); render(); });
+}
+
+/* ============ 详情：评分 / 介绍 / 演职员 / 评论 / 在哪看 ============ */
+async function DetailView(el, id, live) {
+  el.innerHTML = `${topbar('', true)}<div class="empty"><span class="spin"></span>加载中…</div>`;
+  let m;
+  try {
+    m = await tmdb(`/movie/${id}`, { append_to_response: 'credits,videos,reviews,recommendations,similar,watch/providers,external_ids,release_dates', include_video_language: 'zh,en,ja,null' });
+    if (!m.overview) { const en = await tmdb(`/movie/${id}`, { language: 'en-US' }).catch(() => null); if (en?.overview) { m.overview = en.overview; m._en = true; } }
+  } catch (e) { if (live()) { el.innerHTML = topbar('', true); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
+  if (!live()) return;
+  let lb = Lib.get(id) || {}; const cr = m.credits || {}, dirs = (cr.crew || []).filter(c => c.job === 'Director'), writers = [...new Set((cr.crew || []).filter(c => ['Screenplay', 'Writer', 'Story'].includes(c.job)).map(c => c.name))].slice(0, 3);
+  const jp = m['watch/providers']?.results?.[REGION()] || null, vids = (m.videos?.results || []).filter(v => v.site === 'YouTube').sort((a, b) => (b.type === 'Trailer') - (a.type === 'Trailer') || (b.iso_639_1 === 'zh') - (a.iso_639_1 === 'zh'));
+  const rv = (m.reviews?.results || []).slice(0, 6);
+  const rec = (m.recommendations?.results?.length ? m.recommendations.results : m.similar?.results || []).filter(x => x.poster_path).slice(0, 14);
+  const ext = m.external_ids || {}, q = encodeURIComponent(m.title);
+  const factRows = [['原名', m.original_title !== m.title ? m.original_title : ''], ['上映', m.release_date], ['片长', fmtMin(m.runtime)], ['导演', dirs.map(d => d.name).join('、')], ['编剧', writers.join('、')], ['地区', (m.production_countries || []).map(c => c.name).join('、')], ['语言', (m.spoken_languages || []).map(l => l.name || l.english_name).join('、')], ['预算', m.budget ? money(m.budget) : ''], ['票房', m.revenue ? money(m.revenue) : '']].filter(r => r[1]);
+  el.innerHTML = `<div class="hero" style="background-image:url('${esc(m.backdrop_path ? IMG + 'w780' + m.backdrop_path : '')}')">${topbar('', true)}</div>
+    <div class="dh">${cover(poster(m.poster_path), m.title)}<div class="tx"><h2>${esc(m.title)}</h2><div class="jp">${esc(yearOf(m))}${m.release_date ? ' · ' : ''}${esc((m.genres || []).map(g => g.name).join(' / '))}</div>${m.tagline ? `<div class="hint">“${esc(m.tagline)}”</div>` : ''}</div></div>
+    <div class="rate">${m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b><span>TMDB 评分 · ${m.vote_count} 人评价${lb.my ? ` · 我的评分 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>'}</div>
+    <div class="acts"><button class="btn${lb.want ? ' pri' : ''}" id="bw">${lb.want ? '✓ 已想看' : '+ 想看'}</button><button class="btn${lb.seen ? ' pri' : ''}" id="bs">${lb.seen ? '✓ 看过' : '看过'}</button><button class="btn" id="br">${lb.my ? '改评分' : '打分'}</button></div>
+    <div id="rp"></div>
+    <div class="sec">剧情简介${m._en ? '<small>（暂无中文，显示英文）</small>' : ''}</div><div class="sum fold" id="sm">${esc(m.overview || '暂无简介')}</div>
+    ${factRows.length ? `<dl class="facts">${factRows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}
+    ${vids.length ? `<div class="sec">预告片</div><div class="vid" id="vd" data-k="${esc(vids[0].key)}" style="background-image:url('https://i.ytimg.com/vi/${esc(vids[0].key)}/hqdefault.jpg')"><span>▶</span></div>` : ''}
+    ${jp ? `<div class="sec">在${esc(REGION())}哪里看</div><div class="prov">${[['flatrate', '订阅'], ['rent', '租借'], ['buy', '购买']].map(([k, n]) => (jp[k] || []).length ? `<small>${n}</small>` + jp[k].map(p => `<img src="${IMG}w92${p.logo_path}" title="${esc(p.provider_name)}" alt="${esc(p.provider_name)}">`).join('') : '').join('')}${jp.link ? `<small><a href="${esc(jp.link)}" target="_blank" rel="noopener" style="color:var(--accent)">在 TMDB / JustWatch 查看详情 ›</a></small>` : ''}</div>` : `<div class="sec">在${esc(REGION())}哪里看</div><div class="hint" style="padding:0 16px 6px">暂无${esc(REGION())}地区的上架信息</div>`}
+    ${(cr.cast || []).length ? `<div class="sec">演员</div><div class="cast">${cr.cast.slice(0, 16).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b><small>${esc(c.character || '')}</small></a>`).join('')}</div>` : ''}
+    ${dirs.length ? `<div class="sec">导演</div><div class="cast">${dirs.slice(0, 4).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
+    <div class="sec">评论<small>来自 TMDB 用户，多为英文</small></div>${rv.length ? rv.map(r => `<div class="rv"><h4><span>${esc(r.author_details?.name || r.author)}</span>${r.author_details?.rating ? `<em>★ ${r.author_details.rating}</em>` : ''}</h4><p class="fold">${esc(r.content)}</p></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">暂无评论。可以去下面的链接看豆瓣 / Filmarks 的评论。</div>'}
+    <div class="sec">更多评分和评论</div><div class="links"><a href="https://search.douban.com/movie/subject_search?search_text=${q}" target="_blank" rel="noopener">豆瓣</a>${ext.imdb_id ? `<a href="https://www.imdb.com/title/${esc(ext.imdb_id)}/" target="_blank" rel="noopener">IMDb</a>` : ''}<a href="https://filmarks.com/search/movies?q=${q}" target="_blank" rel="noopener">Filmarks</a><a href="https://letterboxd.com/tmdb/${id}/" target="_blank" rel="noopener">Letterboxd</a><a href="https://www.themoviedb.org/movie/${id}" target="_blank" rel="noopener">TMDB</a></div>
+    ${rec.length ? `<div class="sec">相关推荐</div><div class="hs">${rec.map(card).join('')}</div>` : ''}<div style="height:30px"></div>`;
+  $('#sm', el).onclick = e => e.currentTarget.classList.toggle('fold');
+  el.querySelectorAll('.rv p').forEach(p => p.onclick = () => p.classList.toggle('fold'));
+  const vd = $('#vd', el); if (vd) vd.onclick = () => { vd.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${esc(vd.dataset.k)}?autoplay=1&playsinline=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`; vd.onclick = null; };
+  const paint = () => {
+    lb = Lib.get(id) || {};
+    const w = $('#bw', el), sn = $('#bs', el), r = $('#br', el), rt = $('.rate', el);
+    w.textContent = lb.want ? '✓ 已想看' : '+ 想看'; w.classList.toggle('pri', !!lb.want);
+    sn.textContent = lb.seen ? '✓ 看过' : '看过'; sn.classList.toggle('pri', !!lb.seen);
+    r.textContent = lb.my ? '改评分' : '打分';
+    rt.innerHTML = m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b><span>TMDB 评分 · ${m.vote_count} 人评价${lb.my ? ` · 我的评分 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>';
+  };
+  const upd = patch => { Lib.set(m, patch); paint(); };
+  $('#bw', el).onclick = () => upd({ want: !lb.want });
+  $('#bs', el).onclick = () => upd({ seen: !lb.seen, want: lb.seen ? lb.want : false });
+  $('#br', el).onclick = () => {
+    const rp = $('#rp', el); rp.innerHTML = `<div class="chips">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button class="chip${lb.my === n ? ' on' : ''}" data-n="${n}">${n}</button>`).join('')}<button class="chip" data-n="0">清除</button></div>`;
+    rp.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; const n = +b.dataset.n; upd(n ? { my: n, seen: true, want: false } : { my: 0 }); rp.innerHTML = ''; };
+  };
+}
+
+/* ============ 影人 ============ */
+async function PersonView(el, id, live) {
+  el.innerHTML = `${topbar('', true)}<div class="empty"><span class="spin"></span>加载中…</div>`;
+  let p; try { p = await tmdb(`/person/${id}`, { append_to_response: 'movie_credits' }); } catch (e) { if (live()) { el.innerHTML = topbar('', true); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
+  if (!live()) return;
+  const mc = p.movie_credits || {}, role = p.known_for_department === 'Directing' ? (mc.crew || []).filter(c => c.job === 'Director') : (mc.cast || []);
+  const works = [...new Map(role.filter(x => x.poster_path).map(x => [x.id, x])).values()].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
+  el.innerHTML = `${topbar(p.name, true)}<div class="dh" style="margin-top:0"><div class="cv" style="width:104px;aspect-ratio:2/3">${p.profile_path ? `<img class="ok" src="${esc(poster(p.profile_path, 'w342'))}" style="opacity:1">` : ''}</div><div class="tx" style="padding-top:4px"><h2>${esc(p.name)}</h2><div class="jp">${esc(p.known_for_department || '')}${p.birthday ? ' · ' + esc(p.birthday) : ''}${p.place_of_birth ? '<br>' + esc(p.place_of_birth) : ''}</div></div></div>
+    <div class="sec">简介</div><div class="sum fold" id="sm">${esc(p.biography || '暂无中文简介')}</div>
+    <div class="sec">作品（${works.length}）<small>按评价人数排序</small></div><div class="grid">${works.slice(0, 60).map(card).join('')}</div><div style="height:30px"></div>`;
+  $('#sm', el).onclick = e => e.currentTarget.classList.toggle('fold');
+}
+
+/* ============ 我的 ============ */
+function MeView(el) {
+  el.classList.add('tabv');
+  const lib = Object.values(Lib.all);
+  el.innerHTML = `${topbar('我的')}
+    <div class="sec">TMDB API Key</div><div class="row" style="display:block"><input class="fi" id="kk" type="password" value="${esc(KEY())}" placeholder="粘贴 API Key" autocapitalize="off" autocomplete="off"><small>只保存在本机浏览器。没有的话<a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener" style="color:var(--accent)">到这里申请</a>（免费）。</small></div>
+    <div class="row"><span id="ks" class="hint">未检测</span><button class="btn" id="kt">保存并检测</button></div>
+    <div class="sec">地区<small>影响「正在热映 / 即将上映 / 在哪看」</small></div><div class="chips">${[['JP', '日本'], ['CN', '中国'], ['HK', '香港'], ['TW', '台湾'], ['US', '美国'], ['KR', '韩国']].map(([k, n]) => `<button class="chip${REGION() === k ? ' on' : ''}" data-r="${k}">${n}</button>`).join('')}</div>
+    <div class="row"><span>清除所有本机数据<small>想看 / 看过 / 评分 / 设置</small></span><button class="btn" id="cl">清除</button></div>
+    <p class="hint" style="padding:6px 20px 24px">v${APP_VER} · 片库 ${lib.length} 部 · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')} · 返回栈 ${ST.filter(Boolean).length} 层<br>电影数据来自 TMDB（This product uses the TMDB API but is not endorsed or certified by TMDB）。</p>${tabbar('#/me')}`;
+  el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { store.set('region', b.dataset.r); memo.clear(); render(); });
+  $('#kt', el).onclick = async () => {
+    const v = $('#kk', el).value.trim(), s = $('#ks', el); if (v.length < 20) { s.textContent = '❌ Key 太短'; return; }
+    store.set('key', v); memo.clear(); s.innerHTML = '<span class="spin"></span>检测中…';
+    try { const d = await tmdb('/configuration', {}, 0); s.textContent = d.images ? '✅ 可用' : '⚠️ 返回异常'; } catch (e) { s.textContent = '❌ ' + e.message; }
+  };
+  $('#cl', el).onclick = () => { if (confirm('清除想看、看过、评分和设置（包括 API Key）？')) { Object.keys(localStorage).filter(k => k.startsWith('mv.')).forEach(k => localStorage.removeItem(k)); memo.clear(); render(); } };
+}
+
+/* ============ 启动 / 自动更新 ============ */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let lastChk = 0, updating = false;
+async function checkUpdate(force) {
+  if (updating || !navigator.onLine || (!force && Date.now() - lastChk < 60e3)) return;
+  lastChk = Date.now();
+  try {
+    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).v;
+    if (!(v > APP_VER) || sessionStorage.getItem('upd') === String(v)) return;
+    sessionStorage.setItem('upd', String(v)); updating = true;
+    toast(`发现新版本 v${v}，正在更新…`, 4000);
+    await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update();
+    location.reload();
+  } catch {}
+}
+checkUpdate(true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+restoreLast();
+render();
+</script>
+</body>
+</html>
