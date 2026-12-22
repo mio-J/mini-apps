@@ -217,7 +217,7 @@ a{color:inherit;text-decoration:none}
 
 <script>
 'use strict';
-const APP_VER = 26;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 27;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -542,13 +542,28 @@ app.addEventListener('scroll', () => { clearTimeout(_slT); _slT = setTimeout(sav
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
 addEventListener('pagehide', saveLast);
 let RESUME = null;   // 重开后列表要从哪一页、页内偏移多少接着看
+// 重开后重建返回栈：不能在启动时直接 push——没有用户手势产生的历史记录，手机浏览器在"返回"时会跳过它们（结果左滑返回直接退出）。
+// 所以先只显示上次那一页（当前这条历史标上深度），等用户第一次真正点按/触摸抬手（带手势）时再把前面的层级补建出来。
+let PEND = null;
+function deferStack(st) {
+  history.replaceState({ d: st.length - 1 }, '', st[st.length - 1]);
+  PEND = st.length > 1 ? st : null;
+  if (PEND) toast('已回到上次的页面。先轻点一下屏幕，再左滑返回才会回到上一级', 5000);
+}
+function materializeStack() {
+  const st = PEND; PEND = null; if (!st) return;
+  if ((history.state?.d ?? -1) !== st.length - 1 || location.hash !== st[st.length - 1]) return;   // 页面已经变了就算了
+  history.replaceState({ d: 0 }, '', st[0]);
+  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);   // 最后一条正好回到当前页，不触发重新渲染
+}
+// 只用"抬手/点击"这类算用户手势的事件；touchstart/pointerdown 不算，提前补建反而会被标成"返回时跳过"
+['touchend', 'pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, materializeStack, { capture: true, passive: true }));
 function rebuildFromSaved() {   // 系统把网页原样恢复成"只剩最后一页"（地址栏有页面，但前面的历史没了）时，用保存的返回栈补回去
   if (!location.hash || location.hash === '#' || location.hash === '#/' || history.length > 1) return false;
   const st = ST.filter(Boolean), cur = location.hash;
   if (st.length < 2 || st[st.length - 1].split('?')[0] !== cur.split('?')[0]) return false;
   st[st.length - 1] = cur;
-  history.replaceState({ d: 0 }, '', st[0]);
-  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+  deferStack(st);
   ST = st; return true;
 }
 function restoreLast() {   // 只在“全新启动、地址里没有页面”时恢复；返回需要还原的滚动位置
@@ -569,8 +584,7 @@ function restoreLast() {   // 只在“全新启动、地址里没有页面”�
   if (!st.length || st[st.length - 1].split('?')[0] !== l.h.split('?')[0]) st = [l.h];
   st[st.length - 1] = h;
   if (!/^#\/(home|rank|search|fav|me)$/.test(st[0])) st.unshift('#/home');
-  history.replaceState({ d: 0 }, '', st[0]);
-  for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);
+  deferStack(st);
   ST = st;
   if (l.pg) { RESUME = { key: h.slice(1), pg: l.pg, off: l.off || 0 }; return 0; }
   return l.y || 0;
