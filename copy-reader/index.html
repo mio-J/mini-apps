@@ -221,7 +221,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = 8;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 9;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -498,7 +498,7 @@ let PEND = null;
 function deferStack(st) {
   history.replaceState({ d: st.length - 1 }, '', st[st.length - 1]);
   PEND = st.length > 1 ? st : null;
-  if (PEND) toast('已回到上次的页面。先轻点一下屏幕，再左滑返回才会回到上一级', 5000);
+  if (PEND) toast('已回到上次的页面。碰一下屏幕之后，左滑返回才会回到上一级', 5000);
 }
 function materializeStack() {
   const st = PEND; PEND = null; if (!st) return;
@@ -506,8 +506,10 @@ function materializeStack() {
   history.replaceState({ d: 0 }, '', st[0]);
   for (let i = 1; i < st.length; i++) history.pushState({ d: i }, '', st[i]);   // 最后一条正好回到当前页，不触发重新渲染
 }
-// 只用"抬手/点击"这类算用户手势的事件；touchstart/pointerdown 不算，提前补建反而会被标成"返回时跳过"
+// 抬手/点击/按键一定算用户手势，直接建；手指刚按下（touchstart/pointerdown）时不一定算——
+// 用 navigator.userActivation.isActive 当场确认：确认有手势就立刻建（左滑返回一碰屏幕就能用），没有就等抬手再建，避免被标成"返回时跳过"
 ['touchend', 'pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, materializeStack, { capture: true, passive: true }));
+['touchstart', 'pointerdown'].forEach(t => addEventListener(t, () => { if (navigator.userActivation?.isActive) materializeStack(); }, { capture: true, passive: true }));
 function rebuildFromSaved() {   // 系统把网页原样恢复成"只剩最后一页"（地址栏有页面，但前面的历史没了）时，用保存的返回栈补回去
   if (!location.hash || location.hash === '#' || location.hash === '#/' || history.length > 1) return false;
   const st = ST.filter(Boolean), cur = location.hash;
