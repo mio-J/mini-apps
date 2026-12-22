@@ -85,7 +85,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 1;
+const APP_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -100,8 +100,9 @@ function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.c
 const BGM = 'https://api.bgm.tv';
 const DEFAULT_KZ = 'https://ecs-4q6r-0001.tail27485c.ts.net:8444';   // 北京服务器上的 KazumiWeb，只在 Tailscale 内网可达
 const KZ = () => String(store.get('kz', DEFAULT_KZ)).trim().replace(/\/+$/, '');
-const DEFAULT_EN = ['lzizy', 'giriGiriLove', 'mifun', 'cyfz', 'sorani', 'zakoway', '7sefun', 'DM84', 'Fantuan', 'aafun', 'moonci', 'omofun', 'baimao', 'dalvdm', 'mgnacg', 'milimili', 'blbl', 'fcdm'];
-const enabled = () => store.get('en', DEFAULT_EN);
+const GOOD = ['giriGiriLove', 'mifun', 'omofun', 'blbl'];   // 2026-12 实测：在北京服务器上能解析出视频、并且手机能播的源；其余多数解析超时（站点对机房 IP 很慢或拦截）
+const DEFAULT_EN = GOOD;
+const enabled = () => store.get('en2', DEFAULT_EN);
 
 async function jget(url, ms = 20000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -322,7 +323,7 @@ async function SourceView(el, id, live) {
   if (!live()) return;
   const names = [...new Set([s.name_cn, s.name].filter(Boolean))];
   el.innerHTML = `${topbar('选择播放源', true)}<div class="sbox"><input id="q" value="${esc(names[0] || '')}" placeholder="用什么名字去各个源里搜"><button class="btn pri" id="go">搜索</button></div>
-    <div class="hint" style="padding:0 16px 6px">在你启用的 ${enabled().length} 个源里同时搜索。结果的名字对得上就点进去；搜不到可以换个关键词（比如去掉"第二季"）。</div><div id="res"></div>`;
+    <div class="hint" style="padding:0 16px 6px">在你启用的 ${enabled().length} 个源里同时搜索。✅ 的源实测能播，优先选。名字对得上就点进去；搜不到可以换个关键词（比如去掉"第二季"）。</div><div id="res"></div>`;
   const res = $('#res', el); let gen = 0;
   const run = async () => {
     const q = $('#q', el).value.trim(); if (!q) return; const my = ++gen; res.innerHTML = '<div class="hint" id="pg" style="padding:6px 16px"></div>';
@@ -334,7 +335,7 @@ async function SourceView(el, id, live) {
         try {
           const d = await kz(`/api/search?plugin=${encodeURIComponent(p)}&keyword=${encodeURIComponent(q)}`, 40000);
           if (my !== gen || !live()) return;
-          if (d.items?.length) { found++; res.insertAdjacentHTML('beforeend', `<div class="sg">${esc(p)}</div>` + d.items.slice(0, 6).map(it => `<div class="row" data-p="${esc(p)}" data-s="${esc(it.src)}" data-n="${esc(it.name)}" style="cursor:pointer"><span>${esc(it.name)}</span><small>选择 ›</small></div>`).join('')); }
+          if (d.items?.length) { found++; res.insertAdjacentHTML(GOOD.includes(p) ? 'afterbegin' : 'beforeend', `<div class="sg">${esc(p)}${GOOD.includes(p) ? ' · ✅ 实测可播' : ' · ⚠️ 未验证，可能解析不出'}</div>` + d.items.slice(0, 6).map(it => `<div class="row" data-p="${esc(p)}" data-s="${esc(it.src)}" data-n="${esc(it.name)}" style="cursor:pointer"><span>${esc(it.name)}</span><small>选择 ›</small></div>`).join('')); }
         } catch {}
         done++; if (my === gen) upd();
       }
@@ -459,8 +460,8 @@ function MeView(el, live) {
     const box = document.createElement('div'); box.style.cssText = 'padding:0 14px 10px'; $('#es', el).parentElement.after(box); box.innerHTML = '<span class="spin"></span>读取规则列表…';
     try {
       const all = (await kz('/api/plugins', 20000)).map(p => p.name).sort((a, b) => a.localeCompare(b)); const on = new Set(enabled());
-      box.innerHTML = `<div class="chips" style="padding:0">${all.map(n => `<button class="chip${on.has(n) ? ' on' : ''}" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div><div class="hint" style="padding-top:6px">点选启用/停用。启用得越多，选源时搜索越慢；很多规则在北京服务器上连不上。</div>`;
-      box.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.classList.toggle('on'); store.set('en', [...box.querySelectorAll('.chip.on')].map(x => x.dataset.n)); };
+      box.innerHTML = `<div class="chips" style="padding:0">${[...GOOD.filter(n => all.includes(n)), ...all.filter(n => !GOOD.includes(n))].map(n => `<button class="chip${on.has(n) ? ' on' : ''}" data-n="${esc(n)}">${GOOD.includes(n) ? '✅ ' : ''}${esc(n)}</button>`).join('')}</div><div class="hint" style="padding-top:6px">✅ 是实测能播的。其余的在北京服务器上大多解析超时（实测 18 个里只有 4 个能用），启用后选源会变慢。</div>`;
+      box.onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.classList.toggle('on'); store.set('en2', [...box.querySelectorAll('.chip.on')].map(x => x.dataset.n)); };
     } catch (e) { box.textContent = '读取失败：' + e.message; }
   };
 }
