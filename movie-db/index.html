@@ -107,7 +107,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 2;
+const APP_VER = 3;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -525,18 +525,21 @@ async function DoubanBlock(el, m, imdb, live) {
 }
 
 /* ============ 详情：评分 / 介绍 / 演职员 / 评论 / 在哪看 ============ */
+const RVL = [['en-US', '英文'], ['zh-CN', '中文'], ['ja-JP', '日语'], ['ko-KR', '韩语'], ['fr-FR', '法语'], ['de-DE', '德语'], ['es-ES', '西语'], ['pt-BR', '葡语'], ['ru-RU', '俄语']];
+const rvHtml = (list, lang) => list.length ? list.map(r => { const t = (r.content || '').replace(/\r/g, ''); return `<div class="rv"><h4><span>${esc(r.author_details?.name || r.author)}</span>${r.author_details?.rating ? `<em>★ ${r.author_details.rating}</em>` : ''}</h4><p class="fold"${lang.startsWith('zh') ? '' : ` data-trx="${esc(t)}"`}>${esc(t)}</p><small>${lang.startsWith('zh') ? '' : '<span class="trl"></span> · '}${esc((r.created_at || '').slice(0, 10))}${r.url ? ` · <a class="more" href="${esc(r.url)}" target="_blank" rel="noopener">原文 ›</a>` : ''}</small></div>`; }).join('') : '<div class="hint" style="padding:0 16px 8px">这个语言下 TMDB 上还没有评论，换个语言试试（评论以英文居多）。</div>';
+
 async function DetailView(el, id, live) {
   el.innerHTML = `${topbar('', true)}<div class="empty"><span class="spin"></span>加载中…</div>`;
   let m;
   try {
     m = await tmdb(`/movie/${id}`, { append_to_response: 'credits,videos,recommendations,similar,watch/providers,external_ids', include_video_language: 'zh,en,ja,null' });
-    m._rv = (await tmdb(`/movie/${id}/reviews`, { language: 'en-US' }).catch(() => ({ results: [] }))).results || [];
+    const rvd = await tmdb(`/movie/${id}/reviews`, { language: store.get('rvl', 'en-US') }).catch(() => ({ results: [] })); m._rv = rvd.results || []; m._rvn = rvd.total_results || 0;
     if (!m.overview) { const en = await tmdb(`/movie/${id}`, { language: 'en-US' }).catch(() => null); if (en?.overview) { m.overview = en.overview; m._en = true; } }
   } catch (e) { if (live()) { el.innerHTML = topbar('', true); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
   if (!live()) return;
   let lb = Lib.get(id) || {}; const cr = m.credits || {}, dirs = (cr.crew || []).filter(c => c.job === 'Director'), writers = [...new Set((cr.crew || []).filter(c => ['Screenplay', 'Writer', 'Story'].includes(c.job)).map(c => c.name))].slice(0, 3);
   const jp = m['watch/providers']?.results?.[REGION()] || null, vids = (m.videos?.results || []).filter(v => v.site === 'YouTube').sort((a, b) => (b.type === 'Trailer') - (a.type === 'Trailer') || (b.iso_639_1 === 'zh') - (a.iso_639_1 === 'zh'));
-  const rv = (m._rv || []).slice(0, 6);
+  const rv = (m._rv || []).slice(0, 8), rvLang = store.get('rvl', 'en-US');
   const rec = (m.recommendations?.results?.length ? m.recommendations.results : m.similar?.results || []).filter(x => x.poster_path).slice(0, 14);
   const ext = m.external_ids || {}, q = encodeURIComponent(m.title);
   const factRows = [['原名', m.original_title !== m.title ? m.original_title : ''], ['上映', m.release_date], ['片长', fmtMin(m.runtime)], ['导演', dirs.map(d => d.name).join('、')], ['编剧', writers.join('、')], ['地区', (m.production_countries || []).map(c => c.name).join('、')], ['语言', (m.spoken_languages || []).map(l => l.name || l.english_name).join('、')], ['预算', m.budget ? money(m.budget) : ''], ['票房', m.revenue ? money(m.revenue) : '']].filter(r => r[1]);
@@ -552,11 +555,21 @@ async function DetailView(el, id, live) {
     ${(cr.cast || []).length ? `<div class="sec">演员</div><div class="cast">${cr.cast.slice(0, 16).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b><small>${esc(c.character || '')}</small></a>`).join('')}</div>` : ''}
     ${dirs.length ? `<div class="sec">导演</div><div class="cast">${dirs.slice(0, 4).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
     <div id="db"></div>
-    <div class="sec">TMDB 用户评论<small>英文，已自动翻译</small></div>${rv.length ? rv.map(r => `<div class="rv"><h4><span>${esc(r.author_details?.name || r.author)}</span>${r.author_details?.rating ? `<em>★ ${r.author_details.rating}</em>` : ''}</h4><p class="fold" data-trx="${esc(r.content.replace(/\r/g, ''))}">${esc(r.content.replace(/\r/g, ''))}</p><small><span class="trl"></span></small></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">TMDB 上暂时没有这部电影的评论。</div>'}
+    <div class="sec">TMDB 用户评论<small id="rvn">${m._rvn ? '共 ' + m._rvn + ' 条' : ''}</small></div><div class="chips row" id="rvl">${RVL.map(([k, n]) => `<button class="chip${rvLang === k ? ' on' : ''}" data-l="${k}">${n}</button>`).join('')}</div><div id="rvb">${rvHtml(rv, rvLang)}</div>
     <div class="sec">更多评分和评论</div><div class="links"><a href="https://search.douban.com/movie/subject_search?search_text=${q}" target="_blank" rel="noopener">豆瓣</a>${ext.imdb_id ? `<a href="https://www.imdb.com/title/${esc(ext.imdb_id)}/" target="_blank" rel="noopener">IMDb</a>` : ''}<a href="https://filmarks.com/search/movies?q=${q}" target="_blank" rel="noopener">Filmarks</a><a href="https://letterboxd.com/tmdb/${id}/" target="_blank" rel="noopener">Letterboxd</a><a href="https://www.themoviedb.org/movie/${id}" target="_blank" rel="noopener">TMDB</a></div>
     ${rec.length ? `<div class="sec">相关推荐</div><div class="hs">${rec.map(card).join('')}</div>` : ''}<div style="height:30px"></div>`;
   $('#sm', el).onclick = e => e.currentTarget.classList.toggle('fold');
   el.querySelectorAll('.rv p').forEach(p => p.onclick = () => p.classList.toggle('fold'));
+  $('#rvl', el).onclick = async e => {
+    const b = e.target.closest('[data-l]'); if (!b) return; const l = b.dataset.l; store.set('rvl', l);
+    el.querySelectorAll('#rvl .chip').forEach(x => x.classList.toggle('on', x === b));
+    const box = $('#rvb', el); box.innerHTML = '<div class="hint" style="padding:0 16px 8px"><span class="spin"></span>读取评论…</div>';
+    try {
+      const d = await tmdb(`/movie/${id}/reviews`, { language: l }); if (!live()) return;
+      $('#rvn', el).textContent = d.total_results ? '共 ' + d.total_results + ' 条' : '';
+      box.innerHTML = rvHtml((d.results || []).slice(0, 8), l); box.querySelectorAll('.rv p').forEach(p => p.onclick = () => p.classList.toggle('fold'));
+    } catch (er) { box.innerHTML = `<div class="hint" style="padding:0 16px 8px">读取失败：${esc(er.message)}</div>`; }
+  };
   DoubanBlock(el, m, ext.imdb_id, live);
   const vd = $('#vd', el); if (vd) vd.onclick = () => { vd.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${esc(vd.dataset.k)}?autoplay=1&playsinline=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`; vd.onclick = null; };
   const paint = () => {
