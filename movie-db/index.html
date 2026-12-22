@@ -63,7 +63,7 @@ a{color:inherit;text-decoration:none}
 .dh .cv{width:112px;flex:none;box-shadow:0 6px 18px rgba(0,0,0,.5)}
 .dh .tx{flex:1;min-width:0;padding-top:72px}.dh h2{margin:0 0 4px;font-size:19px;line-height:1.3}
 .dh .jp{color:var(--dim);font-size:12.5px;margin-bottom:6px}
-.rate{display:flex;align-items:baseline;gap:8px;padding:4px 16px 8px}
+.rate{display:flex;align-items:baseline;gap:8px;padding:4px 16px 8px;flex-wrap:wrap}.rate .rt1{display:flex;align-items:baseline;gap:6px}
 .rate b{font-size:30px;color:var(--accent);line-height:1}.rate span{color:var(--dim);font-size:12.5px}
 .bars{padding:0 16px 8px}.bars div{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);height:14px}
 .bars i{display:block;height:6px;border-radius:3px;background:var(--accent);opacity:.8}
@@ -84,6 +84,10 @@ a{color:inherit;text-decoration:none}
 .vid{position:relative;margin:0 14px 10px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000 center/cover no-repeat;display:grid;place-items:center;cursor:pointer}
 .vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .vid span{width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;font-size:24px}
+.rv small{display:block;margin-top:7px;color:var(--dim);font-size:11.5px}
+.rv .trl{color:var(--accent);cursor:pointer}
+.rv a.more{color:var(--accent);font-size:12.5px}
+.dbrate{color:#7bd88f}.dbrate b{color:#7bd88f}
 .links{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 10px}.links a{padding:7px 13px;border-radius:99px;background:var(--card);font-size:13px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);font-size:15px}
 .row small{color:var(--dim);font-size:12.5px;display:block;margin-top:2px}
@@ -103,7 +107,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 1;
+const APP_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -150,10 +154,102 @@ const Lib = {
   set(m, patch) { const a = this.all; a[m.id] = Object.assign(a[m.id] || { id: m.id, title: m.title, poster: m.poster_path, year: yearOf(m), score: star(m) }, patch, { t: Date.now() }); if (!a[m.id].want && !a[m.id].seen && !a[m.id].my) delete a[m.id]; store.set('lib', a); },
 };
 
+
+/* ============ 翻译：标题（批量 + 本地缓存，同漫画应用）+ 评论/简介（按段） ============ */
+const TR = {
+  on: store.get('tr', true), cache: store.get('trc', {}), pend: new Set(), busy: false, off: 0, warned: false, t1: 0, t2: 0, st: '还没有请求过',
+  SEL: '.bk .ct, .dh h2, .li b',
+  need: s => /[\u3040-\u30ff\uac00-\ud7af]/.test(s) || (!/[\u4e00-\u9fff]/.test(s) && /[A-Za-z]{3}/.test(s)),
+  apply(el, o, t) {
+    el.dataset.o = o; el.textContent = t; el.title = o;
+    if (el.matches('.dh h2') && !el.nextElementSibling?.classList.contains('tro')) el.insertAdjacentHTML('afterend', `<div class="hint tro">${esc(o)}</div>`);
+  },
+  scan() {
+    if (!this.on) return;
+    let added = false;
+    document.querySelectorAll(this.SEL).forEach(el => {
+      if (el.dataset.o) return;
+      const o = el.textContent.trim(); if (!o || !this.need(o)) return;
+      if (this.cache[o]) this.apply(el, o, this.cache[o]);
+      else if (!this.pend.has(o)) { this.pend.add(o); added = true; }
+    });
+    if (added || this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 500); }
+    document.querySelectorAll('[data-trx]:not([data-done])').forEach(p => trBlock(p));
+  },
+  restore() {
+    document.querySelectorAll('[data-o]').forEach(el => { el.textContent = el.dataset.o; el.removeAttribute('title'); delete el.dataset.o; });
+    document.querySelectorAll('.tro').forEach(x => x.remove());
+    document.querySelectorAll('[data-trx][data-done]').forEach(p => trBlock(p, true));
+  },
+  btn() { return `<button class="chip trb${this.on ? ' on' : ''}">译 ${this.on ? '开' : '关'}</button>`; },
+  paint() { document.querySelectorAll('.trb').forEach(b => { b.classList.toggle('on', this.on); b.textContent = '译 ' + (this.on ? '开' : '关'); }); },
+  set(on) { this.on = on; store.set('tr', on); this.paint(); on ? this.scan() : this.restore(); },
+  async flush() {
+    if (this.busy || !this.pend.size) return;
+    if (Date.now() < this.off) { this.t2 = setTimeout(() => this.flush(), this.off - Date.now() + 100); return; }
+    this.busy = true;
+    const lang = t => /[\u3040-\u30ff]/.test(t) ? 'ja' : /[\uac00-\ud7af]/.test(t) ? 'ko' : 'en';
+    const batch = []; let len = 0, sl = '';
+    for (const t of this.pend) { if (!sl) sl = lang(t); if (lang(t) !== sl) continue; if (batch.length >= 30 || len + t.length > 2500) break; batch.push(t); len += t.length + 1; }
+    try {
+      const out = (await gtx(batch.join('\n'), sl)).split('\n').map(x => x.trim());
+      if (out.length !== batch.length) throw new Error('翻译结果条数对不上');
+      batch.forEach((t, i) => { this.cache[t] = out[i] || t; this.pend.delete(t); });
+      const ks = Object.keys(this.cache); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete this.cache[k]);
+      store.set('trc', this.cache); this.warned = false; this.st = `成功：一次翻译了 ${batch.length} 个标题`; this.scan();
+    } catch (e) {
+      this.off = Date.now() + 5 * 60e3; this.st = '失败：' + e.message;
+      if (!this.warned) { this.warned = true; toast('翻译暂时不可用，稍后自动重试'); }
+    }
+    this.busy = false;
+    if (this.pend.size) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.flush(), 800); }
+  },
+  start() {
+    document.addEventListener('click', e => { if (e.target.closest('.trb')) { e.preventDefault(); this.set(!this.on); } });
+    new MutationObserver(() => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.scan(), 150); }).observe(document.getElementById('app'), { childList: true, subtree: true });
+    this.scan();
+  },
+};
+async function gtx(q, sl = 'auto') {
+  const r = await fetch('https://translate.googleapis.com/translate_a/single', { method: 'POST', signal: AbortSignal.timeout(15000), body: new URLSearchParams({ client: 'gtx', sl, tl: 'zh-CN', dt: 't', q }) });
+  if (!r.ok) throw new Error(r.status === 429 ? '被 Google 限流（429）' : 'HTTP ' + r.status);
+  const d = await r.json(); return (d[0] || []).map(seg => seg[0] || '').join('');
+}
+// 长文本按段翻译，串行排队，译文本地缓存
+const TX = { cache: store.get('trx', {}), q: Promise.resolve() };
+TX.key = t => t.length > 160 ? t.slice(0, 70) + '|' + t.length + '|' + t.slice(-50) : t;
+TX.run = t => TX.q = TX.q.catch(() => {}).then(async () => {
+  const k = TX.key(t); if (TX.cache[k]) return TX.cache[k];
+  const parts = []; let cur = '';
+  for (const para of t.split(/\n+/)) { if ((cur + '\n' + para).length > 1500 && cur) { parts.push(cur); cur = para; } else cur = cur ? cur + '\n' + para : para; }
+  if (cur) parts.push(cur);
+  const out = []; for (const p of parts) out.push(await gtx(p));
+  const z = out.join('\n'); TX.cache[k] = z;
+  const ks = Object.keys(TX.cache); if (ks.length > 150) ks.slice(0, ks.length - 150).forEach(x => delete TX.cache[x]);
+  store.set('trx', TX.cache); return z;
+});
+// p: <p data-trx="原文"> —— 开翻译时显示译文并附"看原文"，关翻译或点击时还原
+async function trBlock(p, restore) {
+  const o = p.dataset.trx, host = p.closest('.rv') || p.parentElement, lab = host.querySelector('.trl');
+  if (restore || p.dataset.show === 'o') { p.textContent = o; delete p.dataset.done; if (lab) lab.textContent = restore ? (TR.on ? '翻译' : '') : '看译文'; return; }
+  if (!TR.on || p.dataset.done || p.dataset.busy) return;
+  p.dataset.busy = '1'; if (lab) lab.textContent = '翻译中…';
+  try { const z = await TX.run(o); if (!p.isConnected) return; p.textContent = z; p.dataset.done = '1'; if (lab) lab.textContent = '机器翻译 · 看原文'; }
+  catch (e) { if (lab) lab.textContent = '翻译失败（' + e.message + '），点此重试'; }
+  delete p.dataset.busy;
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('.trl'); if (!l) return; e.stopPropagation();
+  const p = (l.closest('.rv') || l.parentElement).querySelector('[data-trx]'); if (!p) return;
+  if (p.dataset.done) { p.dataset.show = 'o'; trBlock(p); l.textContent = '看译文'; }
+  else if (p.dataset.show === 'o') { delete p.dataset.show; trBlock(p); }
+  else trBlock(p);
+});
+
 /* ============ 视图基础 ============ */
 let RT = 0, cleanup = null;
 const cover = (url, name, extra = '') => `<div class="cv">${url ? `<img src="${esc(url)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(name)}</div>${extra}</div>`;
-const topbar = (title, back, right = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${right}</div>`;
+const topbar = (title, back, right = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${right}${TR.btn()}</div>`;
 const tabbar = cur => `<nav class="tabbar">${[['#/', '发现', '🎬'], ['#/d', '筛选', '🧭'], ['#/s', '搜索', '🔍'], ['#/f', '片单', '🔖'], ['#/me', '我的', '⚙️']].map(([h, n, i]) => `<a href="${h}" class="${cur === h ? 'on' : ''}"><b>${i}</b>${n}</a>`).join('')}</nav>`;
 const card = m => { const lb = Lib.get(m.id); return `<a class="bk" href="#/m/${m.id}">${cover(poster(m.poster_path), m.title, (star(m) ? `<span class="score">★ ${star(m)}</span>` : '') + (lb?.seen ? '<span class="tag">看过</span>' : lb?.want ? '<span class="tag">想看</span>' : ''))}<div class="ct">${esc(m.title)}</div><div class="cs">${esc(yearOf(m))}</div></a>`; };
 function err(el, e, retry) {
@@ -384,45 +480,92 @@ function LibView(el) {
   el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { store.set('lt', b.dataset.t); render(); });
 }
 
+
+/* ============ 豆瓣：评分 / 短评 / 长评（豆瓣没有开放接口，经 Worker 通用代理读取 m.douban.com 的公开数据；失败不影响其他内容） ============ */
+const PROXY = () => String(store.get('proxy', '') || 'https://pica-proxy.2691501851.workers.dev').trim().replace(/\/+$/, '');
+const DBM = 'https://m.douban.com/rexxar/api/v2';
+async function viaProxy(url, ref) {
+  const q = new URLSearchParams({ url, ua: 'mobile' }); if (ref) q.set('ref', ref);
+  const r = await fetch(`${PROXY()}/_p?${q}`, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+}
+async function doubanId(m, imdb) {
+  const map = store.get('dbmap', {}); if (map[m.id]) return map[m.id];
+  let id = null;
+  if (imdb) { const d = await viaProxy(`${DBM}/search?q=${imdb}&type=movie&count=3`, 'https://m.douban.com/search/'); id = d.subjects?.items?.find(x => x.target_type === 'movie')?.target?.id; }
+  if (!id) {
+    const y = +yearOf(m), d = await viaProxy(`${DBM}/search?q=${encodeURIComponent(m.title)}&type=movie&count=8`, 'https://m.douban.com/search/');
+    id = d.subjects?.items?.find(x => x.target_type === 'movie' && (!y || Math.abs(+x.target.year - y) <= 1))?.target?.id;
+  }
+  if (id) { map[m.id] = id; store.set('dbmap', map); }
+  return id;
+}
+const dbRef = id => `https://m.douban.com/movie/subject/${id}/`;
+const stars = n => '★'.repeat(Math.max(0, Math.min(5, Math.round(n || 0))));
+async function DoubanBlock(el, m, imdb, live) {
+  const box = $('#db', el); if (!box) return;
+  box.innerHTML = '<div class="hint" style="padding:0 16px 8px"><span class="spin"></span>读取豆瓣…</div>';
+  try {
+    const id = await doubanId(m, imdb); if (!live()) return;
+    if (!id) { box.innerHTML = '<div class="hint" style="padding:0 16px 8px">豆瓣上没有找到这部电影</div>'; return; }
+    const ref = dbRef(id);
+    const [info, sc, lr] = await Promise.all([
+      viaProxy(`${DBM}/movie/${id}`, ref).catch(() => null),
+      viaProxy(`${DBM}/movie/${id}/interests?count=12&order_by=hot`, ref).catch(() => null),
+      viaProxy(`${DBM}/movie/${id}/reviews?count=6&start=0&sort=hot`, ref).catch(() => null)]);
+    if (!live()) return;
+    const rt = info?.rating; if (rt?.value) { const r = $('.rate', el); if (r) r.insertAdjacentHTML('beforeend', `<span class="dbrate">　<b style="font-size:22px">${rt.value.toFixed(1)}</b> 豆瓣 · ${rt.count >= 1e4 ? (rt.count / 1e4).toFixed(1) + ' 万' : rt.count} 人</span>`); }
+    const shortC = (sc?.interests || []).filter(x => x.comment);
+    box.innerHTML = `<div class="sec">豆瓣短评<a href="https://movie.douban.com/subject/${id}/comments?status=P" target="_blank" rel="noopener"><small>全部 ${sc?.total ?? ''} 条 ›</small></a></div>
+      ${shortC.length ? shortC.map(x => `<div class="rv"><h4><span>${esc(x.user?.name || '')}</span>${x.rating?.value ? `<em>${stars(x.rating.value)}</em>` : ''}</h4><p class="fold">${esc(x.comment)}</p><small>${x.vote_count ? '👍 ' + x.vote_count + ' · ' : ''}${esc((x.create_time || '').slice(0, 10))}${x.ip_location ? ' · ' + esc(x.ip_location) : ''}</small></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">暂无短评</div>'}
+      <div class="sec">豆瓣影评<a href="https://movie.douban.com/subject/${id}/reviews" target="_blank" rel="noopener"><small>全部 ›</small></a></div>
+      ${(lr?.reviews || []).length ? lr.reviews.map(x => `<div class="rv"><h4><span>${esc(x.title)}</span>${x.rating?.value ? `<em>${stars(x.rating.value)}</em>` : ''}</h4><p class="fold">${esc((x.abstract || '').replace(/\r/g, ''))}</p><small>${esc(x.user?.name || '')} · 有用 ${x.useful_count ?? 0} · <a class="more" href="${esc(x.url || 'https://movie.douban.com/review/' + x.id + '/')}" target="_blank" rel="noopener">阅读全文 ›</a></small></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">暂无影评</div>'}`;
+    box.querySelectorAll('.rv p').forEach(p => p.onclick = () => p.classList.toggle('fold'));
+  } catch (e) { if (live()) box.innerHTML = `<div class="hint" style="padding:0 16px 8px">豆瓣暂时读不到（${esc(e.message)}）。可以点下面的「豆瓣」链接直接看。</div>`; }
+}
+
 /* ============ 详情：评分 / 介绍 / 演职员 / 评论 / 在哪看 ============ */
 async function DetailView(el, id, live) {
   el.innerHTML = `${topbar('', true)}<div class="empty"><span class="spin"></span>加载中…</div>`;
   let m;
   try {
-    m = await tmdb(`/movie/${id}`, { append_to_response: 'credits,videos,reviews,recommendations,similar,watch/providers,external_ids,release_dates', include_video_language: 'zh,en,ja,null' });
+    m = await tmdb(`/movie/${id}`, { append_to_response: 'credits,videos,recommendations,similar,watch/providers,external_ids', include_video_language: 'zh,en,ja,null' });
+    m._rv = (await tmdb(`/movie/${id}/reviews`, { language: 'en-US' }).catch(() => ({ results: [] }))).results || [];
     if (!m.overview) { const en = await tmdb(`/movie/${id}`, { language: 'en-US' }).catch(() => null); if (en?.overview) { m.overview = en.overview; m._en = true; } }
   } catch (e) { if (live()) { el.innerHTML = topbar('', true); const d = document.createElement('div'); el.appendChild(d); err(d, e, render); } return; }
   if (!live()) return;
   let lb = Lib.get(id) || {}; const cr = m.credits || {}, dirs = (cr.crew || []).filter(c => c.job === 'Director'), writers = [...new Set((cr.crew || []).filter(c => ['Screenplay', 'Writer', 'Story'].includes(c.job)).map(c => c.name))].slice(0, 3);
   const jp = m['watch/providers']?.results?.[REGION()] || null, vids = (m.videos?.results || []).filter(v => v.site === 'YouTube').sort((a, b) => (b.type === 'Trailer') - (a.type === 'Trailer') || (b.iso_639_1 === 'zh') - (a.iso_639_1 === 'zh'));
-  const rv = (m.reviews?.results || []).slice(0, 6);
+  const rv = (m._rv || []).slice(0, 6);
   const rec = (m.recommendations?.results?.length ? m.recommendations.results : m.similar?.results || []).filter(x => x.poster_path).slice(0, 14);
   const ext = m.external_ids || {}, q = encodeURIComponent(m.title);
   const factRows = [['原名', m.original_title !== m.title ? m.original_title : ''], ['上映', m.release_date], ['片长', fmtMin(m.runtime)], ['导演', dirs.map(d => d.name).join('、')], ['编剧', writers.join('、')], ['地区', (m.production_countries || []).map(c => c.name).join('、')], ['语言', (m.spoken_languages || []).map(l => l.name || l.english_name).join('、')], ['预算', m.budget ? money(m.budget) : ''], ['票房', m.revenue ? money(m.revenue) : '']].filter(r => r[1]);
   el.innerHTML = `<div class="hero" style="background-image:url('${esc(m.backdrop_path ? IMG + 'w780' + m.backdrop_path : '')}')">${topbar('', true)}</div>
     <div class="dh">${cover(poster(m.poster_path), m.title)}<div class="tx"><h2>${esc(m.title)}</h2><div class="jp">${esc(yearOf(m))}${m.release_date ? ' · ' : ''}${esc((m.genres || []).map(g => g.name).join(' / '))}</div>${m.tagline ? `<div class="hint">“${esc(m.tagline)}”</div>` : ''}</div></div>
-    <div class="rate">${m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b><span>TMDB 评分 · ${m.vote_count} 人评价${lb.my ? ` · 我的评分 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>'}</div>
+    <div class="rate"><span class="rt1">${m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b> <span>TMDB · ${m.vote_count} 人${lb.my ? ` · 我 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>'}</span></div>
     <div class="acts"><button class="btn${lb.want ? ' pri' : ''}" id="bw">${lb.want ? '✓ 已想看' : '+ 想看'}</button><button class="btn${lb.seen ? ' pri' : ''}" id="bs">${lb.seen ? '✓ 看过' : '看过'}</button><button class="btn" id="br">${lb.my ? '改评分' : '打分'}</button></div>
     <div id="rp"></div>
-    <div class="sec">剧情简介${m._en ? '<small>（暂无中文，显示英文）</small>' : ''}</div><div class="sum fold" id="sm">${esc(m.overview || '暂无简介')}</div>
+    <div class="sec">剧情简介${m._en ? '<small>（暂无中文简介，已自动翻译）</small>' : ''}</div><div><div class="sum fold" id="sm"${m._en ? ` data-trx="${esc(m.overview)}"` : ''}>${esc(m.overview || '暂无简介')}</div>${m._en ? '<div class="trl hint" style="padding:0 16px 6px;color:var(--accent);cursor:pointer"></div>' : ''}</div>
     ${factRows.length ? `<dl class="facts">${factRows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}
     ${vids.length ? `<div class="sec">预告片</div><div class="vid" id="vd" data-k="${esc(vids[0].key)}" style="background-image:url('https://i.ytimg.com/vi/${esc(vids[0].key)}/hqdefault.jpg')"><span>▶</span></div>` : ''}
     ${jp ? `<div class="sec">在${esc(REGION())}哪里看</div><div class="prov">${[['flatrate', '订阅'], ['rent', '租借'], ['buy', '购买']].map(([k, n]) => (jp[k] || []).length ? `<small>${n}</small>` + jp[k].map(p => `<img src="${IMG}w92${p.logo_path}" title="${esc(p.provider_name)}" alt="${esc(p.provider_name)}">`).join('') : '').join('')}${jp.link ? `<small><a href="${esc(jp.link)}" target="_blank" rel="noopener" style="color:var(--accent)">在 TMDB / JustWatch 查看详情 ›</a></small>` : ''}</div>` : `<div class="sec">在${esc(REGION())}哪里看</div><div class="hint" style="padding:0 16px 6px">暂无${esc(REGION())}地区的上架信息</div>`}
     ${(cr.cast || []).length ? `<div class="sec">演员</div><div class="cast">${cr.cast.slice(0, 16).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b><small>${esc(c.character || '')}</small></a>`).join('')}</div>` : ''}
     ${dirs.length ? `<div class="sec">导演</div><div class="cast">${dirs.slice(0, 4).map(c => `<a href="#/pe/${c.id}"><div class="av" style="background-image:url('${esc(poster(c.profile_path, 'w185'))}')"></div><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
-    <div class="sec">评论<small>来自 TMDB 用户，多为英文</small></div>${rv.length ? rv.map(r => `<div class="rv"><h4><span>${esc(r.author_details?.name || r.author)}</span>${r.author_details?.rating ? `<em>★ ${r.author_details.rating}</em>` : ''}</h4><p class="fold">${esc(r.content)}</p></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">暂无评论。可以去下面的链接看豆瓣 / Filmarks 的评论。</div>'}
+    <div id="db"></div>
+    <div class="sec">TMDB 用户评论<small>英文，已自动翻译</small></div>${rv.length ? rv.map(r => `<div class="rv"><h4><span>${esc(r.author_details?.name || r.author)}</span>${r.author_details?.rating ? `<em>★ ${r.author_details.rating}</em>` : ''}</h4><p class="fold" data-trx="${esc(r.content.replace(/\r/g, ''))}">${esc(r.content.replace(/\r/g, ''))}</p><small><span class="trl"></span></small></div>`).join('') : '<div class="hint" style="padding:0 16px 8px">TMDB 上暂时没有这部电影的评论。</div>'}
     <div class="sec">更多评分和评论</div><div class="links"><a href="https://search.douban.com/movie/subject_search?search_text=${q}" target="_blank" rel="noopener">豆瓣</a>${ext.imdb_id ? `<a href="https://www.imdb.com/title/${esc(ext.imdb_id)}/" target="_blank" rel="noopener">IMDb</a>` : ''}<a href="https://filmarks.com/search/movies?q=${q}" target="_blank" rel="noopener">Filmarks</a><a href="https://letterboxd.com/tmdb/${id}/" target="_blank" rel="noopener">Letterboxd</a><a href="https://www.themoviedb.org/movie/${id}" target="_blank" rel="noopener">TMDB</a></div>
     ${rec.length ? `<div class="sec">相关推荐</div><div class="hs">${rec.map(card).join('')}</div>` : ''}<div style="height:30px"></div>`;
   $('#sm', el).onclick = e => e.currentTarget.classList.toggle('fold');
   el.querySelectorAll('.rv p').forEach(p => p.onclick = () => p.classList.toggle('fold'));
+  DoubanBlock(el, m, ext.imdb_id, live);
   const vd = $('#vd', el); if (vd) vd.onclick = () => { vd.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${esc(vd.dataset.k)}?autoplay=1&playsinline=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`; vd.onclick = null; };
   const paint = () => {
     lb = Lib.get(id) || {};
-    const w = $('#bw', el), sn = $('#bs', el), r = $('#br', el), rt = $('.rate', el);
+    const w = $('#bw', el), sn = $('#bs', el), r = $('#br', el), rt = $('.rt1', el);
     w.textContent = lb.want ? '✓ 已想看' : '+ 想看'; w.classList.toggle('pri', !!lb.want);
     sn.textContent = lb.seen ? '✓ 看过' : '看过'; sn.classList.toggle('pri', !!lb.seen);
     r.textContent = lb.my ? '改评分' : '打分';
-    rt.innerHTML = m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b><span>TMDB 评分 · ${m.vote_count} 人评价${lb.my ? ` · 我的评分 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>';
+    rt.innerHTML = m.vote_count ? `<b>${m.vote_average.toFixed(1)}</b> <span>TMDB · ${m.vote_count} 人${lb.my ? ` · 我 ${lb.my}` : ''}</span>` : '<span>暂无评分</span>';
   };
   const upd = patch => { Lib.set(m, patch); paint(); };
   $('#bw', el).onclick = () => upd({ want: !lb.want });
@@ -453,9 +596,12 @@ function MeView(el) {
   el.innerHTML = `${topbar('我的')}
     <div class="sec">TMDB API Key</div><div class="row" style="display:block"><input class="fi" id="kk" type="password" value="${esc(KEY())}" placeholder="粘贴 API Key" autocapitalize="off" autocomplete="off"><small>只保存在本机浏览器。没有的话<a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener" style="color:var(--accent)">到这里申请</a>（免费）。</small></div>
     <div class="row"><span id="ks" class="hint">未检测</span><button class="btn" id="kt">保存并检测</button></div>
+    <div class="sec">翻译</div><div class="row"><span>自动翻译标题、评论、英文简介<small>用 Google 翻译网页接口，译文缓存在本机；也可以点各页右上角的「译」随时开关</small></span><button class="chip trb${TR.on ? ' on' : ''}">译 ${TR.on ? '开' : '关'}</button></div>
+    <div class="sec">豆瓣数据代理</div><div class="row" style="display:block"><input class="fi" id="px" value="${esc(PROXY())}"><small>豆瓣没有开放接口，评分和评论通过这个 Cloudflare Worker 代读。和漫画应用共用同一个即可。</small></div>
     <div class="sec">地区<small>影响「正在热映 / 即将上映 / 在哪看」</small></div><div class="chips">${[['JP', '日本'], ['CN', '中国'], ['HK', '香港'], ['TW', '台湾'], ['US', '美国'], ['KR', '韩国']].map(([k, n]) => `<button class="chip${REGION() === k ? ' on' : ''}" data-r="${k}">${n}</button>`).join('')}</div>
     <div class="row"><span>清除所有本机数据<small>想看 / 看过 / 评分 / 设置</small></span><button class="btn" id="cl">清除</button></div>
     <p class="hint" style="padding:6px 20px 24px">v${APP_VER} · 片库 ${lib.length} 部 · ${esc(navigator.standalone ? '主屏幕模式' : '浏览器模式')} · 返回栈 ${ST.filter(Boolean).length} 层<br>电影数据来自 TMDB（This product uses the TMDB API but is not endorsed or certified by TMDB）。</p>${tabbar('#/me')}`;
+  $('#px', el).onchange = e => { store.set('proxy', e.target.value.trim()); toast('已保存'); };
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { store.set('region', b.dataset.r); memo.clear(); render(); });
   $('#kt', el).onclick = async () => {
     const v = $('#kk', el).value.trim(), s = $('#ks', el); if (v.length < 20) { s.textContent = '❌ Key 太短'; return; }
@@ -485,6 +631,7 @@ checkUpdate(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 restoreLast();
 render();
+TR.start();
 </script>
 </body>
 </html>
