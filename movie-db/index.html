@@ -100,14 +100,14 @@ a{color:inherit;text-decoration:none}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--dim);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .setup{padding:20px 22px;line-height:1.8;font-size:14px}.setup ol{padding-left:20px;margin:8px 0 14px}.setup code{background:var(--card);padding:1px 6px;border-radius:5px;font-size:12.5px}
-</style>
+.ic{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto}.si{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.14em}</style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 3;
+const APP_VER = 4;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -250,7 +250,7 @@ document.addEventListener('click', e => {
 let RT = 0, cleanup = null;
 const cover = (url, name, extra = '') => `<div class="cv">${url ? `<img src="${esc(url)}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<div class="ph">${esc(name)}</div>${extra}</div>`;
 const topbar = (title, back, right = '') => `<div class="top">${back ? '<button class="ib" data-back>‹</button>' : ''}<h1>${esc(title)}</h1>${right}${TR.btn()}</div>`;
-const tabbar = cur => `<nav class="tabbar">${[['#/', '发现', '🎬'], ['#/d', '筛选', '🧭'], ['#/s', '搜索', '🔍'], ['#/f', '片单', '🔖'], ['#/me', '我的', '⚙️']].map(([h, n, i]) => `<a href="${h}" class="${cur === h ? 'on' : ''}"><b>${i}</b>${n}</a>`).join('')}</nav>`;
+const tabbar = cur => `<nav class="tabbar">${[['#/', '发现', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>'], ['#/d', '筛选', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>'], ['#/s', '搜索', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'], ['#/f', '片单', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>'], ['#/me', '我的', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>']].map(([h, n, i]) => `<a href="${h}" class="${cur === h ? 'on' : ''}"><b>${i}</b>${n}</a>`).join('')}</nav>`;
 const card = m => { const lb = Lib.get(m.id); return `<a class="bk" href="#/m/${m.id}">${cover(poster(m.poster_path), m.title, (star(m) ? `<span class="score">★ ${star(m)}</span>` : '') + (lb?.seen ? '<span class="tag">看过</span>' : lb?.want ? '<span class="tag">想看</span>' : ''))}<div class="ct">${esc(m.title)}</div><div class="cs">${esc(yearOf(m))}</div></a>`; };
 function err(el, e, retry) {
   if (e.code === 'nokey') return setup(el, e.message);

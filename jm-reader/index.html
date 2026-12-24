@@ -204,16 +204,16 @@ a{color:inherit;text-decoration:none}
 .pgw .pg{display:block;width:100%;height:auto}
 .slide canvas,.slide .pgimg{max-width:100%;max-height:100%;pointer-events:none}
 .tro{font-size:11px;opacity:.6;margin:2px 0 4px;word-break:break-all}
-</style>
+.ic{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto}.si{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.14em}</style>
 </head>
 <body>
 <div id="app"></div>
 <nav id="tabbar">
-  <a href="#/home" data-go="#/home" data-t="home"><i>🏠</i>首页</a>
-  <a href="#/rank" data-go="#/rank" data-t="rank"><i>🏆</i>排行</a>
-  <a href="#/search" data-go="#/search" data-t="search"><i>🔍</i>搜索</a>
-  <a href="#/fav" data-go="#/fav" data-t="fav"><i>❤️</i>收藏</a>
-  <a href="#/me" data-go="#/me" data-t="me"><i>👤</i>我的</a>
+  <a href="#/home" data-go="#/home" data-t="home"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></i>首页</a>
+  <a href="#/rank" data-go="#/rank" data-t="rank"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></i>排行</a>
+  <a href="#/search" data-go="#/search" data-t="search"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></i>搜索</a>
+  <a href="#/fav" data-go="#/fav" data-t="fav"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg></i>收藏</a>
+  <a href="#/me" data-go="#/me" data-t="me"><i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i>我的</a>
 </nav>
 <div id="toast"></div>
 <script>
@@ -311,7 +311,7 @@ function decodeResp(b64, ts, secret) {
 </script>
 <script>
 'use strict';
-const APP_VER = 22;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
+const APP_VER = 23;   // 发布时用 bump 脚本与 version.json、sw.js 缓存名一起递增
 const viewInfo = () => `窗口 ${innerWidth}×${innerHeight} · 屏幕 ${screen.width}×${screen.height} · ${navigator.standalone ? '主屏幕模式' : '浏览器模式'} · v${APP_VER}`;
 /* ============ 基础工具 ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -643,7 +643,7 @@ function gate() {
 
 /* ============ 通用组件 ============ */
 const fmtN = n => { n = +n; if (!isFinite(n)) return ''; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '万' : String(n); };
-const popHtml = (v, l) => [v != null && v !== '' ? '👁 ' + fmtN(v) : '', l != null && l !== '' ? '♥ ' + fmtN(l) : ''].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+const popHtml = (v, l) => [v != null && v !== '' ? '<svg class="si" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> ' + fmtN(v) : '', l != null && l !== '' ? '♥ ' + fmtN(l) : ''].filter(Boolean).map(t => `<span>${t}</span>`).join('');
 const imgTag = (id, cls = '') => `<img class="${cls}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(coverUrl(id))}" data-id="${esc(id)}" onload="this.classList.add('ok')" onerror="coverErr(this)" alt="">`;
 function cardHtml(c) {
   const cat = c.category && c.category.title;
@@ -1149,14 +1149,14 @@ function DetailView(el, id) {
         <div class="dinfo"><h2>${esc(a.name)}</h2>
           ${(a.author || []).length ? `<p>作者：${(a.author || []).map(x => `<a href="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=2" data-go="#/list?q=${encodeURIComponent(x)}&n=${encodeURIComponent(x)}&mt=2">${esc(x)}</a>`).join(' ')}</p>` : ''}
           <p>JM${esc(a.id)}</p>
-          <p>👁 ${esc(a.total_views ?? 0)} · ❤ ${esc(a.likes ?? 0)} · 💬 ${esc(a.comment_total ?? 0)}</p></div></div>
+          <p><svg class="si" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> ${esc(a.total_views ?? 0)} · <svg class="si" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg> ${esc(a.likes ?? 0)} · <svg class="si" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg> ${esc(a.comment_total ?? 0)}</p></div></div>
       <div class="acts"><button class="btn pri" id="rd">${esc(ri.label)}</button><button class="btn${fav ? ' on' : ''}" id="fv">${fav ? '★ 已收藏' : '☆ 收藏'}</button></div>
       <div class="chips wrap" style="margin-bottom:12px">${(a.tags || []).map(t => link(t)).join('')}</div>
       ${a.description ? `<div class="desc clip" id="ds">${esc(a.description.trim())}</div>` : ''}
       ${eps.length > 1 ? `<div class="sec">章节 <small><button class="chip" id="so">${asc ? '正序 ↑' : '倒序 ↓'}</button></small></div>
       <div class="eps">${list.map(e => `<button class="ep${readSet.has(e.order) ? ' read' : ''}${h?.ep === e.order ? ' cur' : ''}" data-o="${e.order}">${esc(e.title)}</button>`).join('')}</div>` : ''}
       ${(a.related_list || []).length ? `<div class="sec">相关推荐</div><div class="hs">${a.related_list.map(cardHtml).join('')}</div>` : ''}
-      <div style="padding:6px 14px 0"><button class="btn cmrow" id="cmo"><span>💬 评论</span><span id="cmc">›</span></button></div>
+      <div style="padding:6px 14px 0"><button class="btn cmrow" id="cmo"><span><svg class="si" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg> 评论</span><span id="cmc">›</span></button></div>
       <div style="height:calc(40px + var(--sb))"></div>`;
     const b = $('#body', el);
     $('#cmo', b).onclick = openSheet; setCount(); if (!CM.loaded && !CM.loading && !CM.err) loadComments();
