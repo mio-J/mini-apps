@@ -8,10 +8,9 @@
 <style>
 :root{--bg:#0b0710;--card:rgba(255,255,255,.07);--line:rgba(255,255,255,.09);--dim:#a493a0;--fg:#fff1f4;--grad:linear-gradient(135deg,#ff7aa8,#9b6cff)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
-html{background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;
-  background:transparent;
-  padding:calc(30px + env(safe-area-inset-top,0px)) 16px calc(36px + env(safe-area-inset-bottom,0px))}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);overscroll-behavior:none}
+body{color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:radial-gradient(520px 300px at 85% 0,rgba(155,108,255,.40),transparent 70%),radial-gradient(480px 280px at 0 0,rgba(255,122,168,.30),transparent 65%),var(--bg);background-attachment:local;padding:calc(30px + env(safe-area-inset-top,0px)) 16px calc(36px + env(safe-area-inset-bottom,0px))}
 header{padding:0 4px 18px}
 h1{margin:0;font-size:30px;font-weight:800;letter-spacing:.5px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
 header p{margin:6px 0 0;font-size:13px;color:var(--dim)}
@@ -26,8 +25,8 @@ a.app span{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:var
 a.app.wide{grid-column:1/-1;flex-direction:row;align-items:center;min-height:0}
 a.app.wide div{flex:1}
 .tag{position:absolute;right:12px;top:12px;font-size:10px;font-style:normal;padding:2px 8px;border-radius:99px;background:rgba(155,108,255,.25);color:#d9c9ff}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(700px 380px at 90% -80px,rgba(155,108,255,.25),transparent 70%),radial-gradient(600px 340px at -10% 0,rgba(255,122,168,.18),transparent 65%),var(--bg)}</style></head>
-<body><div class="bg"></div>
+</style></head>
+<body><div class="view">
 <header><h1>小工具</h1><p>漫画 · 小说 · 影视 · 壁纸，装到主屏幕就是一个个独立应用</p></header>
 <h2>漫画与小说</h2>
 <div class="grid">
@@ -47,6 +46,7 @@ a.app.wide div{flex:1}
   <a class="app" data-id="bpm" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳 BPM</b><span>单手点屏幕测 BPM</span></div></a>
   <a class="app" data-id="fs" href="fs-test/"><img src="fs-test/icon-192.png" alt=""><div><b>全屏测试</b><span>纯色页，测状态栏和底部能否铺满</span></div></a>
   <a class="app" data-id="rc" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude</span></div><i class="tag">需 Tailscale</i></a>
+</div>
 </div>
 <script>
 // 禁用页面缩放：iOS Safari 无视 user-scalable=no，需要拦截专有手势事件与多指移动
