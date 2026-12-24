@@ -1,25 +1,63 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-title" content="小工具">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png" type="image/png">
 <meta name="theme-color" content="#0b0710"><title>小工具</title>
-<style>*{touch-action:pan-x pan-y}body{margin:0;background:#0b0710;color:#fff1f4;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:calc(28px + env(safe-area-inset-top,0px)) 20px calc(28px + env(safe-area-inset-bottom,0px))}
-h1{font-size:22px;margin:0 0 18px}a{display:flex;align-items:center;gap:14px;padding:14px;margin-bottom:12px;border-radius:16px;background:rgba(255,255,255,.07);color:inherit;text-decoration:none}
-a img{width:48px;height:48px;border-radius:12px}a b{display:block;font-size:16px}a span{font-size:13px;color:#9b8791}</style></head>
-<body><h1>小工具</h1>
-<a href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳 BPM</b><span>单手点屏幕，跟着心跳测 BPM</span></div></a>
-<a href="pica-reader/"><img src="pica-reader/icon-192.png" alt=""><div><b>PicaCG 漫画</b><span>滚动 / 翻页阅读，自动记录进度</span></div></a>
-<a href="jm-reader/"><img src="jm-reader/icon-192.png" alt=""><div><b>JM 漫画</b><span>滑动翻页 / 连续滚动，无需登录</span></div></a>
-<a href="copy-reader/"><img src="copy-reader/icon-192.png" alt=""><div><b>拷貝漫畫</b><span>韩漫 / 日漫 / 排行，无需登录</span></div></a>
-<a href="novel-reader/"><img src="novel-reader/icon-192.png" alt=""><div><b>小说阅读</b><span>搜索 / 书架 / 阅读进度，无需登录</span></div></a>
-<a href="anime-reader/"><img src="anime-reader/icon-192.png" alt=""><div><b>追番</b><span>Bangumi 放送表 / 追番 / 在线观看（需开 Tailscale）</span></div></a>
-<a href="movie-db/"><img src="movie-db/icon-192.png" alt=""><div><b>影库</b><span>电影评分 / 评论 / 榜单 / 筛选 / 在哪看（TMDB）</span></div></a>
-<a href="wallpaper/"><img src="wallpaper/icon-192.png" alt=""><div><b>壁纸</b><span>Wallhaven + 必应每日，按设备 / 分类 / 颜色筛选</span></div></a>
-<a href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>用 Tailscale 远程操控电脑上的 Claude 窗口（需先连 Tailscale）</span></div></a>
+<style>
+:root{--bg:#0b0710;--card:rgba(255,255,255,.07);--line:rgba(255,255,255,.09);--dim:#a493a0;--fg:#fff1f4;--grad:linear-gradient(135deg,#ff7aa8,#9b6cff)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;
+  background:radial-gradient(700px 380px at 90% -80px,rgba(155,108,255,.25),transparent 70%),radial-gradient(600px 340px at -10% 0,rgba(255,122,168,.18),transparent 65%),var(--bg);
+  padding:calc(30px + env(safe-area-inset-top,0px)) 16px calc(36px + env(safe-area-inset-bottom,0px))}
+header{padding:0 4px 18px}
+h1{margin:0;font-size:30px;font-weight:800;letter-spacing:.5px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
+header p{margin:6px 0 0;font-size:13px;color:var(--dim)}
+h2{margin:22px 4px 10px;font-size:12px;letter-spacing:1.2px;color:var(--dim);font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+a.app{position:relative;display:flex;flex-direction:column;gap:12px;padding:16px;min-height:132px;border-radius:20px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);transition:transform .15s,background .2s;overflow:hidden}
+a.app:active{transform:scale(.965);background:rgba(255,255,255,.12)}
+a.app img{width:46px;height:46px;border-radius:13px;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+a.app b{display:block;font-size:16px;font-weight:700}
+a.app span{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:var(--dim)}
+a.app.wide{grid-column:1/-1;flex-direction:row;align-items:center;min-height:0}
+a.app.wide div{flex:1}
+.tag{position:absolute;right:12px;top:12px;font-size:10px;font-style:normal;padding:2px 8px;border-radius:99px;background:rgba(155,108,255,.25);color:#d9c9ff}
+</style></head>
+<body>
+<header><h1>小工具</h1><p>漫画 · 小说 · 影视 · 壁纸，装到主屏幕就是一个个独立应用</p></header>
+<div id="recent"></div>
+<h2>漫画与小说</h2>
+<div class="grid">
+  <a class="app" data-id="pica" href="pica-reader/"><img src="pica-reader/icon-192.png" alt=""><div><b>PicaCG 漫画</b><span>滚动 / 翻页阅读，自动记录进度</span></div></a>
+  <a class="app" data-id="jm" href="jm-reader/"><img src="jm-reader/icon-192.png" alt=""><div><b>JM 漫画</b><span>滑动翻页 / 连续滚动，无需登录</span></div></a>
+  <a class="app" data-id="copy" href="copy-reader/"><img src="copy-reader/icon-192.png" alt=""><div><b>拷貝漫畫</b><span>韩漫 / 日漫 / 排行，无需登录</span></div></a>
+  <a class="app" data-id="novel" href="novel-reader/"><img src="novel-reader/icon-192.png" alt=""><div><b>小说阅读</b><span>搜索 / 书架 / 阅读进度</span></div></a>
+</div>
+<h2>影视与图片</h2>
+<div class="grid">
+  <a class="app" data-id="anime" href="anime-reader/"><img src="anime-reader/icon-192.png" alt=""><div><b>追番</b><span>放送表 / 追番 / 在线观看</span></div><i class="tag">需 Tailscale</i></a>
+  <a class="app" data-id="movie" href="movie-db/"><img src="movie-db/icon-192.png" alt=""><div><b>影库</b><span>评分 / 评论 / 榜单 / 在哪看</span></div></a>
+  <a class="app wide" data-id="wall" href="wallpaper/"><img src="wallpaper/icon-192.png" alt=""><div><b>壁纸</b><span>Wallhaven + 必应每日，按设备比例 / 分类 / 颜色筛选</span></div></a>
+</div>
+<h2>工具</h2>
+<div class="grid">
+  <a class="app" data-id="bpm" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳 BPM</b><span>单手点屏幕测 BPM</span></div></a>
+  <a class="app" data-id="rc" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude</span></div><i class="tag">需 Tailscale</i></a>
+</div>
 <script>
 // 禁用页面缩放：iOS Safari 无视 user-scalable=no，需要拦截专有手势事件与多指移动
 ['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault()));
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
+// 最近打开：点过的应用记在本机，最近的放到顶部「最近使用」里（最多 3 个）
+const K='hub.recent', apps=[...document.querySelectorAll('a.app')];
+const get=()=>{try{return JSON.parse(localStorage.getItem(K)||'[]')}catch{return[]}};
+const mark=id=>{try{localStorage.setItem(K,JSON.stringify([id,...get().filter(x=>x!==id)].slice(0,3)))}catch{}};
+apps.forEach(a=>a.addEventListener('click',()=>mark(a.dataset.id)));
+const r=get().map(id=>apps.find(a=>a.dataset.id===id)).filter(Boolean);
+if(r.length){const box=document.getElementById('recent');box.innerHTML='<h2>最近使用</h2><div class="grid"></div>';
+  r.forEach(a=>{const c=a.cloneNode(true);c.classList.remove('wide');c.querySelector('.tag')?.remove();c.addEventListener('click',()=>mark(c.dataset.id));box.querySelector('.grid').appendChild(c)})}
 </script>
 </body></html>
