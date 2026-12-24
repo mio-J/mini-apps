@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="测试C">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest-c.webmanifest">
+<meta name="theme-color" content="#1a1030">
+<title>测试C</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#1a1030;color:#fff;font:14px/1.6 -apple-system,sans-serif;touch-action:none}
+.sq{position:fixed;left:0;top:0;width:100px;height:100px;background:#ff3b8d}
+.sq2{position:fixed;right:0;bottom:0;width:100px;height:100px;background:#3bffa0}
+#pb{position:fixed;left:0;top:0;width:0;height:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#o{position:fixed;left:112px;top:12px;right:12px;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.55}
+</style>
+</head><body><div class="sq" id="sq"></div><div class="sq2" id="sq2"></div><div id="pb"></div><pre id="o"></pre>
+<script>
+function show(){
+  var pb=document.getElementById('pb'), cs=getComputedStyle(pb), vv=window.visualViewport||{};
+  var r1=document.getElementById('sq').getBoundingClientRect(), r2=document.getElementById('sq2').getBoundingClientRect();
+  document.getElementById('o').textContent=
+   '版本 C1\n全屏模式 standalone: '+(navigator.standalone===true)+'\n'+
+   'innerW×H: '+innerWidth+' × '+innerHeight+'\n'+
+   'screen W×H: '+screen.width+' × '+screen.height+'\n'+
+   'docEl clientH: '+document.documentElement.clientHeight+'\n'+
+   'vv top/H: '+(vv.offsetTop||0)+' / '+(vv.height||'-')+'\n'+
+   '安全区 上: '+cs.paddingTop+'  下: '+cs.paddingBottom+'\n'+
+   '粉方块 top: '+r1.top+'\n'+
+   '绿方块 bottom: '+r2.bottom+'  (应等于 innerH)\n'+
+   'scrollY: '+scrollY;
+}
+show(); addEventListener('resize',show); setInterval(show,800);
+document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
+</script>
+</body></html>
