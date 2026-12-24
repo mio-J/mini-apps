@@ -82,7 +82,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 7;
+const APP_VER = 8;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DEFAULT_WK = 'UBnVG0bqHSzZoM0A5muGIXL6zURCfPfk';   // 用户本人的 Wallhaven API Key（个人使用）；在「我的」里改成别的或清空即可覆盖
@@ -215,9 +215,26 @@ document.addEventListener('click', e => {
   if (!a || e.defaultPrevented) return;
   e.preventDefault();
   const h = a.getAttribute('href');
-  if (h === (location.hash || '#/')) return;
+  if (h === (location.hash || '#/')) { document.querySelector('.view')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   nav(h, isTabHash(h) && isTabHash(location.hash));
 });
+// 长按壁纸卡片：快速收藏 / 取消收藏（松手后不会误打开详情）
+{ let lt = 0, sx = 0, sy = 0, done = false;
+  const card = e => e.target.closest && e.target.closest('a.wp');
+  document.addEventListener('touchstart', e => { const a = card(e); if (!a || e.touches.length !== 1) return; done = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    clearTimeout(lt); lt = setTimeout(() => {
+      const id = (a.getAttribute('href') || '').split('/').pop(), w = CTX.map.get(id) || FavCache(id); if (!w) return;
+      done = true; const on = Fav.toggle(w); navigator.vibrate?.(30);
+      let m = a.querySelector('.fv'); if (on && !m) a.insertAdjacentHTML('beforeend', '<span class="fv">💙</span>'); else if (!on && m) m.remove();
+      toast(on ? '💙 已收藏' : '已取消收藏', 1200);
+    }, 520); }, { passive: true });
+  const cancel = () => clearTimeout(lt);
+  document.addEventListener('touchmove', e => { if (Math.abs(e.touches[0].clientX - sx) > 8 || Math.abs(e.touches[0].clientY - sy) > 8) cancel(); }, { passive: true });
+  document.addEventListener('touchend', cancel, { passive: true }); document.addEventListener('touchcancel', cancel, { passive: true });
+  document.addEventListener('click', e => { if (done && card(e)) { e.preventDefault(); e.stopPropagation(); done = false; } }, true);
+  document.addEventListener('contextmenu', e => { if (card(e)) e.preventDefault(); });
+}
+const FavCache = id => Fav.all[id] ? Object.assign({}, Fav.all[id]) : null;
 let ST = store.get('stack', []);
 function saveLast() {
   const h = location.hash || '#/', d = history.state?.d || 0;
@@ -384,6 +401,13 @@ function viewer(el, w, extra, live) {
   $('#sv', el).onclick = () => saveImg(w.full, `wallpaper-${w.id}.${(w.full.split('.').pop() || 'jpg').split('?')[0]}`);
   $('#fv', el).onclick = e => { e.target.textContent = Fav.toggle(w) ? '💙' : '🤍'; };
   el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const id = b.dataset.go; if (id) nav(CTX.map.get(id)?.href || '#/w/' + id, true); });
+  let x0 = 0, y0 = 0, t0 = 0;
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+  el.addEventListener('touchend', e => {
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > 45 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 600 || x0 < 24) return;   // 屏幕左缘留给系统返回手势
+    const id = dx < 0 ? nx : pv; if (id) nav(CTX.map.get(id)?.href || '#/w/' + id, true);
+  }, { passive: true });
 }
 async function WallView(el, id, live) {
   const known = CTX.map.get(id);
