@@ -5,6 +5,7 @@
 //
 // 现在的功能：ESP32 Remote，网页 http://板子的组网IP/remote（旧地址 /pc 也能用）
 //   远程开机：定时扫描板子所在的局域网，见过的设备会记住（断电不丢），关机后也留在列表里，点“开机”就发网络唤醒包。
+//   按网络分开记：只显示板子现在所在网络的设备，换网络后马上重扫。网页上点刷新就重扫一遍。
 //   电脑要插网线，并在 BIOS 里打开网络唤醒。
 // 加新功能：这里加接口，网页 esp32-pc.html 的 MODULES 里加一项。
 //
@@ -27,17 +28,23 @@
 
 #define DEV_MAX    80
 #define SCAN_EVERY 1800000  // 没人看网页时，每 30 分钟扫一次
-#define SCAN_GAP   8000    // 两次扫描至少隔这么久
+#define SCAN_GAP   2000    // 两次扫描至少隔这么久（防止连点）
+#define NET_MAX    8       // 最多记住几个网络，再多就忘掉最久没去过的那个（连同它的设备）
 enum { D_PC = 1, D_NAMED = 2, D_TYPED = 4 };  // 是电脑 / 名字是人起的 / 类型是人选的
-struct Dev { uint8_t mac[6], flags, rsv; uint32_t ip; char name[24]; };  // 存进闪存
+// net：属于 nets 里的第几个网络（从 1 数），0 = 不知道（升级前存的）。占的是原来的保留字节，闪存里的旧数据照样能读
+struct Dev { uint8_t mac[6], flags, net; uint32_t ip; char name[24]; };  // 存进闪存
 struct Live { uint32_t seen; bool on; uint8_t tries; };                  // 只在内存里；seen = 开机后第几秒见到，0 = 还没见过
+// 区分网络靠路由器的网卡地址：WiFi 名字可能重名，网段（192.168.1.x）更是到处一样
+struct Net { uint32_t id, used; };  // id = 路由器网卡地址的校验值，0 = 空位；used 越大越近去过
 static Dev devs[DEV_MAX];
 static Live live[DEV_MAX];
+static Net nets[NET_MAX];
 static int devN;
 static bool devDirty;
-static SemaphoreHandle_t devLock;  // devs/live/devN：扫描任务写，网页任务读写
+static SemaphoreHandle_t devLock;  // devs/live/devN/nets：扫描任务写，网页任务读写
 static volatile bool scanWant = true, scanning;
 static volatile uint32_t scanEnd;
+static volatile int curNet = -1;   // 现在在 nets 里的第几个（从 0 数）；-1 = 刚开机或刚换网络，还没扫出来
 struct DevGuard { DevGuard() { xSemaphoreTake(devLock, portMAX_DELAY); } ~DevGuard() { xSemaphoreGive(devLock); } };
 
 static uint32_t upSec() { return millis() / 1000 + 1; }
@@ -45,11 +52,13 @@ static void devSave() {
   if (!devDirty) return;
   Dev *copy = (Dev *)malloc(sizeof devs);
   if (!copy) return;  // 下次再存
+  Net nc[NET_MAX];
   int n;
-  { DevGuard g; devDirty = false; n = devN; memcpy(copy, devs, sizeof devs); }
+  { DevGuard g; devDirty = false; n = devN; memcpy(copy, devs, sizeof devs); memcpy(nc, nets, sizeof nets); }
   Preferences p;
   p.begin("lan", false);
   if (n) p.putBytes("v1", copy, sizeof(Dev) * n); else p.remove("v1");
+  p.putBytes("nets", nc, sizeof nc);
   p.end();
   free(copy);
 }
@@ -59,7 +68,25 @@ static void devDrop(int i) {
   devN--;
   devDirty = true;
 }
-static void devSeen(uint32_t ip, const uint8_t *mac) {
+// 进入网络 id，返回它在 nets 里的位置。新网络放进空位，没空位就顶掉最久没去过的，那个网络的设备一起忘掉
+static int netUse(uint32_t id) {
+  DevGuard g;
+  int k = -1;
+  uint32_t top = 0;
+  for (int i = 0; i < NET_MAX; i++) {
+    if (nets[i].used > top) top = nets[i].used;
+    if (nets[i].id == id) k = i;
+  }
+  if (k < 0) {
+    for (int i = 0; i < NET_MAX; i++) if (k < 0 || nets[i].used < nets[k].used) k = i;  // 空位的 used 是 0，会先被选中
+    if (nets[k].id) for (int i = devN - 1; i >= 0; i--) if (devs[i].net == k + 1) devDrop(i);
+    nets[k] = {id, 0};
+    devDirty = true;
+  }
+  if (!nets[k].used || nets[k].used != top) { nets[k].used = top + 1; devDirty = true; }  // 已经是最近的就不动，省得每次都写闪存
+  return k;
+}
+static void devSeen(uint32_t ip, const uint8_t *mac, int net) {
   DevGuard g;
   int i = devFind(mac);
   if (i < 0) {
@@ -76,6 +103,7 @@ static void devSeen(uint32_t ip, const uint8_t *mac) {
     devDirty = true;
   }
   if (devs[i].ip != ip) { devs[i].ip = ip; devDirty = true; }
+  if (devs[i].net != net + 1) { devs[i].net = net + 1; devDirty = true; }  // 笔记本换了网络：跟着搬过来
   live[i].seen = upSec();
 }
 
@@ -111,7 +139,7 @@ static void arpAsk(struct netif *n, uint32_t ip) {
   }
   UNLOCK_TCPIP_CORE();
 }
-static void arpCollect(uint32_t base, uint8_t *got) {
+static void arpCollect(uint32_t base, uint8_t *got, int net) {
   for (;;) {
     ArpHit h;
     portENTER_CRITICAL(&hitMux);
@@ -121,8 +149,25 @@ static void arpCollect(uint32_t base, uint8_t *got) {
     if (!any) return;
     if ((h.ip & ~255u) != base) continue;
     got[(h.ip & 255) / 8] |= 1 << (h.ip & 7);
-    devSeen(h.ip, h.mac);
+    devSeen(h.ip, h.mac, net);
   }
+}
+// 认出现在是哪个网络：问路由器的网卡地址，取校验值。路由器不答就用 WiFi 名 + 路由器地址凑一个
+static uint32_t netId(struct netif *n, uint32_t gw) {
+  for (int r = 0; r < 3 && gw; r++) {
+    arpAsk(n, gw);
+    for (uint32_t t0 = millis(); millis() - t0 < 300; delay(20)) {
+      ArpHit h;
+      bool hit = false;
+      portENTER_CRITICAL(&hitMux);
+      for (int i = 0; i < hitN; i++) if (hits[i].ip == gw) { h = hits[i]; hit = true; break; }
+      portEXIT_CRITICAL(&hitMux);
+      if (hit) { uint32_t id = esp_rom_crc32_le(0, h.mac, 6); return id ? id : 1; }  // 0 表示空位，不能用
+    }
+  }
+  String s = WiFi.SSID();
+  uint32_t id = esp_rom_crc32_le(gw, (const uint8_t *)s.c_str(), s.length()) ^ 0x5a5a5a5a;
+  return id ? id : 1;
 }
 static void setName(uint32_t ip, const char *s, int len, bool pc, bool better) {
   char b[24];
@@ -203,20 +248,31 @@ static void lanScan() {
   LOCK_TCPIP_CORE();
   if (n->input != arpSniff) { wifiInput = n->input; n->input = arpSniff; }
   UNLOCK_TCPIP_CORE();
+  int net = netUse(netId(n, ntohl((uint32_t)WiFi.gatewayIP())));
+  { // 升级前存的设备不知道属于哪个网络（net = 0）：按网段认领，和现在同一个网段的归这个网络，别的等板子到了那个网段再认领。
+    // 记在这个网络、网段却对不上的（之前归错了），放回“不知道”。同一个路由器下网段不会变，被扫到的设备地址总是对得上
+    DevGuard g;
+    for (int i = 0; i < devN; i++) {
+      bool same = (devs[i].ip & ~255u) == base;
+      if (!devs[i].net && same) { devs[i].net = net + 1; devDirty = true; }
+      else if (devs[i].net == net + 1 && !same) { devs[i].net = 0; devDirty = true; }
+    }
+  }
+  curNet = net;  // 从这里起网页就显示这个网络的设备（上次来时见过的先显示离线，扫到了再变在线）
   for (int pass = 0; pass < 2; pass++) {
     for (int h = 1, k = 0; h < 255; h++) {
       if (base + h != me && !(got[h / 8] >> (h & 7) & 1)) { arpAsk(n, base + h); k++; }
-      if (k == 8 || h == 254) { delay(120); arpCollect(base, got); k = 0; }
+      if (k == 8 || h == 254) { delay(120); arpCollect(base, got, net); k = 0; }
     }
   }
   for (int r = 0; r < 3; r++) {  // 手机省电时应答慢：上次在线、这次没答的再单独问几遍
     uint32_t ips[DEV_MAX];
     int k = 0;
-    { DevGuard g; for (int i = 0; i < devN; i++) if (live[i].on && live[i].seen < t0 && (devs[i].ip & ~255u) == base) ips[k++] = devs[i].ip; }
+    { DevGuard g; for (int i = 0; i < devN; i++) if (live[i].on && live[i].seen < t0 && devs[i].net == net + 1 && (devs[i].ip & ~255u) == base) ips[k++] = devs[i].ip; }
     if (!k) break;
     while (k--) { arpAsk(n, ips[k]); delay(30); }
     delay(300);
-    arpCollect(base, got);
+    arpCollect(base, got, net);
   }
   LOCK_TCPIP_CORE();
   if (n->input == arpSniff) n->input = wifiInput;
@@ -259,13 +315,30 @@ void appSetup() {
   if (BTN_PIN >= 0) { digitalWrite(BTN_PIN, !BTN_ON); pinMode(BTN_PIN, BTN_ON == LOW ? OUTPUT_OPEN_DRAIN : OUTPUT); digitalWrite(BTN_PIN, !BTN_ON); }
   DevGuard g;
   Preferences p;
-  if (p.begin("lan", true)) { devN = p.getBytes("v1", devs, sizeof devs) / sizeof(Dev); p.end(); }
+  if (p.begin("lan", true)) {
+    devN = p.getBytes("v1", devs, sizeof devs) / sizeof(Dev);
+    if (p.getBytesLength("nets") == sizeof nets) p.getBytes("nets", nets, sizeof nets);
+    p.end();
+  }
+}
+// 换了网络（WiFi 名、路由器地址或网段变了）：先不显示任何设备，马上重扫，扫出是哪个网络再显示那个网络的
+static void netCheck() {
+  static uint32_t last;
+  String s = WiFi.SSID();
+  uint32_t k = esp_rom_crc32_le(ntohl((uint32_t)WiFi.gatewayIP()) ^ (ntohl((uint32_t)WiFi.localIP()) & ~255u), (const uint8_t *)s.c_str(), s.length());
+  if (k == last) return;
+  last = k;
+  curNet = -1;
+  { DevGuard g; for (int i = 0; i < devN; i++) live[i].on = false; }
+  scanEnd = 0;  // 不用等扫描间隔
+  scanWant = true;
 }
 void appLoop() {
   delay(200);
   static bool first = true;
   if (first && mnetOnline()) { first = false; delay(5000); }  // 先让组网连好，再开始扫描
   if (first || WiFi.status() != WL_CONNECTED) return;
+  netCheck();
   uint32_t ago = millis() - scanEnd;
   if (scanWant ? !scanEnd || ago > SCAN_GAP : ago > SCAN_EVERY) { scanWant = false; lanScan(); }
   devSave();  // 网页上改了名字、删了设备
@@ -294,17 +367,19 @@ void appWeb(WebServer &web) {
   web.collectHeaders(hdr, 2);
   web.on("/lan", HTTP_GET, [&web]() {
     if (!viaMesh()) { web.send(403); return; }
-    if (web.hasArg("scan") && web.header("X-PC") == "1") scanWant = true;  // 顺便开始扫描，省一次来回
+    if (web.hasArg("scan") && web.header("X-PC") == "1" && !scanning) scanWant = true;  // 顺便开始扫描，省一次来回；正在扫就不再排一轮
     uint32_t gw = ntohl((uint32_t)WiFi.gatewayIP()), now = upSec();
+    int net = curNet, out = 0;  // 只列现在这个网络的设备；还没认出网络时一台也不列
     String j;
     j.reserve(1500);
     web.setContentLength(CONTENT_LENGTH_UNKNOWN);  // 设备多，分段发送，不占一大块内存
     web.send(200, "application/json", "");
-    j = "{\"scanning\":" + String(scanning || scanWant ? 1 : 0) + ",\"ago\":" + String(scanEnd ? (int)((millis() - scanEnd) / 1000) : -1) + ",\"ssid\":" + jsonStr(WiFi.SSID()) + ",\"devs\":[";
-    for (int i = 0;; i++) {
+    j = "{\"scanning\":" + String(scanning || scanWant ? 1 : 0) + ",\"ago\":" + String(scanEnd && net >= 0 ? (int)((millis() - scanEnd) / 1000) : -1) + ",\"ssid\":" + jsonStr(WiFi.SSID()) + ",\"devs\":[";
+    for (int i = 0; net >= 0; i++) {
       Dev d; Live l;
       { DevGuard g; if (i >= devN) break; d = devs[i]; l = live[i]; }
-      j += String(i ? "," : "") + "{\"mac\":\"" + macStr(d.mac) + "\",\"ip\":\"" + ipStr(d.ip) + "\",\"name\":" + jsonStr(d.name) +
+      if (d.net != net + 1) continue;
+      j += String(out++ ? "," : "") + "{\"mac\":\"" + macStr(d.mac) + "\",\"ip\":\"" + ipStr(d.ip) + "\",\"name\":" + jsonStr(d.name) +
            ",\"pc\":" + String(d.flags & D_PC ? 1 : 0) + ",\"on\":" + String(l.on ? 1 : 0) + ",\"gw\":" + String(d.ip == gw && l.on ? 1 : 0) +
            ",\"ago\":" + String(l.seen ? (int)(now - l.seen) : -1) + "}";
       if (j.length() > 1200) { web.sendContent(j); j = ""; }
@@ -312,7 +387,7 @@ void appWeb(WebServer &web) {
     web.sendContent(j + "]}");
     web.sendContent("");
   });
-  web.on("/lan/scan", HTTP_POST, [&web]() { if (pcAllowed(web)) { scanWant = true; web.send(200, TXT, "开始扫描"); } });
+  web.on("/lan/scan", HTTP_POST, [&web]() { if (pcAllowed(web)) { if (!scanning) scanWant = true; web.send(200, TXT, scanning ? "正在扫描" : "开始扫描"); } });
   web.on("/lan/wake", HTTP_POST, [&web]() {
     uint8_t mac[6];
     if (!pcAllowed(web) || !macArg(web, mac)) return;
