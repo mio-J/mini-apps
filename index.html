@@ -27,7 +27,7 @@ a.app.wide div{flex:1}
 .tag{position:absolute;right:12px;top:12px;font-size:10px;font-style:normal;padding:2px 8px;border-radius:99px;background:rgba(155,108,255,.25);color:#d9c9ff}
 </style></head>
 <body><div class="view">
-<header><h1>小工具 <small style="font-size:12px;font-weight:600;opacity:.85">页面版本 v10</small></h1><p>漫画 · 小说 · 影视 · 壁纸，装到主屏幕就是一个个独立应用</p></header>
+<header><h1>小工具 <small style="font-size:12px;font-weight:600;opacity:.85">页面版本 v11</small></h1><p>漫画 · 小说 · 影视 · 壁纸，装到主屏幕就是一个个独立应用</p></header>
 <h2>漫画与小说</h2>
 <div class="grid">
   <a class="app" data-id="pica" href="pica-reader/"><img src="pica-reader/icon-192.png" alt=""><div><b>PicaCG 漫画</b><span>滚动 / 翻页阅读，自动记录进度</span></div></a>
@@ -44,6 +44,7 @@ a.app.wide div{flex:1}
 <h2>工具</h2>
 <div class="grid">
   <a class="app" data-id="bpm" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳 BPM</b><span>单手点屏幕测 BPM</span></div></a>
+  <a class="app" data-id="wol" href="http://100.126.173.54/pc"><img src="wol/icon-192.png" alt=""><div><b>远程开机</b><span>唤醒家里的电脑（单片机）</span></div><i class="tag">需 Tailscale</i></a>
   <a class="app" data-id="rc" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude</span></div><i class="tag">需 Tailscale</i></a>
 </div>
 </div>
@@ -54,7 +55,7 @@ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault
 </script>
 <script>
 // 自动更新：每次打开/回到前台都查 hub-version.json（不走缓存），版本更高就换个网址强制重新加载
-(function(){var V=10;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+(function(){var V=11;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
  if(j.v>V&&sessionStorage.getItem('hubu')!==String(j.v)){sessionStorage.setItem('hubu',String(j.v));location.replace(location.pathname+'?u='+j.v)}}).catch(function(){})}
  chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();
 </script>
