@@ -1,51 +1,52 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="小工具">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png" type="image/png">
-<meta name="theme-color" content="#121212"><title>小工具</title>
+<meta name="theme-color" content="#e8eaee"><title>小工具</title>
 <style>
-:root{--bg:#121212;--ink:#151515;--paper:#f4efe6}
+:root{--bg:#e8eaee;--ink:#1d2026;--paper:#f4f5f7}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);overscroll-behavior:none}
-body{color:var(--paper);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}
-.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--bg);padding:calc(26px + env(safe-area-inset-top,0px)) 16px calc(40px + env(safe-area-inset-bottom,0px))}
+body{color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}
+.bar{position:fixed;top:0;left:0;right:0;z-index:5;height:calc(env(safe-area-inset-top,0px) + 22px);background:var(--bg)}
+.view{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--bg);padding:calc(30px + env(safe-area-inset-top,0px)) 16px calc(40px + env(safe-area-inset-bottom,0px))}
 header{padding:6px 6px 22px}
-h1{margin:0;font-size:56px;line-height:1;font-weight:900;letter-spacing:-1px}
-h1 i{font-style:normal;color:#ffc83d}
-.sub{margin:12px 0 0;font-size:15px;color:#b9b4a9}
+h1{margin:0;font-size:54px;line-height:1;font-weight:800;letter-spacing:-1px;color:#1d2026}
+h1 i{font-style:normal;color:#c9a35b}
+.sub{margin:12px 0 0;font-size:15px;color:#6b7280}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-a.t{position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:156px;padding:16px;border-radius:26px;color:var(--ink);text-decoration:none;overflow:hidden;background:var(--c);transition:transform .18s cubic-bezier(.3,1.6,.5,1)}
+a.t{position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:156px;padding:16px;border-radius:26px;color:var(--t,var(--ink));box-shadow:0 1px 0 rgba(255,255,255,.8) inset,0 10px 24px rgba(40,50,70,.10);text-decoration:none;overflow:hidden;background:var(--c);transition:transform .18s cubic-bezier(.3,1.6,.5,1)}
 a.t:active{transform:scale(.95) rotate(-1.6deg)}
-a.t::before{content:"";position:absolute;width:130px;height:130px;right:-34px;bottom:-40px;background:rgba(0,0,0,.09);border-radius:50%}
+a.t::before{content:"";position:absolute;width:130px;height:130px;right:-34px;bottom:-40px;background:var(--g,rgba(0,0,0,.06));border-radius:50%}
 a.t:nth-child(4n+2)::before{border-radius:28px;transform:rotate(18deg);right:-26px;bottom:-30px}
 a.t:nth-child(4n+3)::before{border-radius:130px 130px 0 0;height:70px;right:10px;bottom:-4px;width:120px}
-a.t:nth-child(4n+4)::before{width:110px;height:110px;background:transparent;border:16px solid rgba(0,0,0,.09);right:-20px;bottom:-30px}
+a.t:nth-child(4n+4)::before{width:110px;height:110px;background:transparent;border:16px solid var(--g,rgba(0,0,0,.06));right:-20px;bottom:-30px}
 a.t img{position:relative;width:48px;height:48px;border-radius:15px;box-shadow:0 4px 0 rgba(0,0,0,.14)}
 a.t b{position:relative;display:block;margin-top:18px;font-size:21px;font-weight:900;letter-spacing:.3px}
-a.t span{position:relative;display:block;margin-top:4px;font-size:12px;line-height:1.5;color:rgba(21,21,21,.66);max-width:90%}
+a.t span{position:relative;display:block;margin-top:4px;font-size:12px;line-height:1.5;color:var(--d,rgba(29,32,38,.62));max-width:90%}
 a.t.wide{grid-column:1/-1;min-height:0;flex-direction:row;align-items:center;gap:16px}
 a.t.wide b{margin-top:0}
 a.t.wide div{position:relative;flex:1}
-.tag{position:absolute;right:12px;top:12px;font-size:10px;font-style:normal;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--ink);color:var(--paper);z-index:1}
-footer{padding:26px 6px 0;font-size:11px;color:#6f6b63;letter-spacing:.5px}
+.tag{position:absolute;right:12px;top:12px;font-size:10px;font-style:normal;font-weight:700;padding:3px 9px;border-radius:99px;background:#1d2026;color:#f4f5f7;z-index:1}
+footer{padding:26px 6px 0;font-size:11px;color:#9aa1ad;letter-spacing:.5px}
 </style></head>
-<body><div class="view">
+<body><div class="bar"></div><div class="view">
 <header><h1>小工具<i>.</i></h1><p class="sub" id="sub">点一个，别犹豫</p></header>
 <div class="grid">
-  <a class="t" style="--c:#ff7a59" href="pica-reader/"><img src="pica-reader/icon-192.png" alt=""><div><b>PicaCG</b><span>滚动 / 翻页，自动记进度</span></div></a>
-  <a class="t" style="--c:#6c9bff" href="jm-reader/"><img src="jm-reader/icon-192.png" alt=""><div><b>JM 漫画</b><span>滑动翻页，无需登录</span></div></a>
-  <a class="t" style="--c:#ffc83d" href="copy-reader/"><img src="copy-reader/icon-192.png" alt=""><div><b>拷貝漫畫</b><span>韩漫 / 日漫 / 排行</span></div></a>
-  <a class="t" style="--c:#59d4a6" href="novel-reader/"><img src="novel-reader/icon-192.png" alt=""><div><b>小说</b><span>搜索 / 书架 / 读到哪记哪</span></div></a>
-  <a class="t" style="--c:#b98cff" href="anime-reader/"><img src="anime-reader/icon-192.png" alt=""><div><b>追番</b><span>放送表 / 在线看</span></div><i class="tag">Tailscale</i></a>
-  <a class="t" style="--c:#ff8fb3" href="movie-db/"><img src="movie-db/icon-192.png" alt=""><div><b>影库</b><span>评分 / 评论 / 榜单</span></div></a>
-  <a class="t wide" style="--c:#f4efe6" href="wallpaper/"><img src="wallpaper/icon-192.png" alt=""><div><b>壁纸</b><span>Wallhaven + 必应每日，按手机比例筛</span></div></a>
-  <a class="t" style="--c:#7fd6ff" href="http://100.126.173.54/pc"><img src="wol/icon-192.png" alt=""><div><b>远程开机</b><span>唤醒家里的电脑</span></div><i class="tag">Tailscale</i></a>
-  <a class="t" style="--c:#ff6b6b" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳</b><span>单手点屏幕测 BPM</span></div></a>
-  <a class="t wide" style="--c:#d9d2c3" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude 窗口</span></div><i class="tag">Tailscale</i></a>
+  <a class="t" style="--c:#dcc6b4" href="pica-reader/"><img src="pica-reader/icon-192.png" alt=""><div><b>PicaCG</b><span>滚动 / 翻页，自动记进度</span></div></a>
+  <a class="t" style="--c:#c7d2dd" href="jm-reader/"><img src="jm-reader/icon-192.png" alt=""><div><b>JM 漫画</b><span>滑动翻页，无需登录</span></div></a>
+  <a class="t" style="--c:#e7d8ad" href="copy-reader/"><img src="copy-reader/icon-192.png" alt=""><div><b>拷貝漫畫</b><span>韩漫 / 日漫 / 排行</span></div></a>
+  <a class="t" style="--c:#c4d5c8" href="novel-reader/"><img src="novel-reader/icon-192.png" alt=""><div><b>小说</b><span>搜索 / 书架 / 读到哪记哪</span></div></a>
+  <a class="t" style="--c:#d4cde2" href="anime-reader/"><img src="anime-reader/icon-192.png" alt=""><div><b>追番</b><span>放送表 / 在线看</span></div><i class="tag">Tailscale</i></a>
+  <a class="t" style="--c:#e4c8cf" href="movie-db/"><img src="movie-db/icon-192.png" alt=""><div><b>影库</b><span>评分 / 评论 / 榜单</span></div></a>
+  <a class="t wide" style="--c:#ffffff" href="wallpaper/"><img src="wallpaper/icon-192.png" alt=""><div><b>壁纸</b><span>Wallhaven + 必应每日，按手机比例筛</span></div></a>
+  <a class="t" style="--c:#bfd7e4" href="http://100.126.173.54/pc"><img src="wol/icon-192.png" alt=""><div><b>远程开机</b><span>唤醒家里的电脑</span></div><i class="tag">Tailscale</i></a>
+  <a class="t" style="--c:#e2bcb6" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳</b><span>单手点屏幕测 BPM</span></div></a>
+  <a class="t wide" style="--c:#2a2e36;--t:#f4f5f7;--d:rgba(244,245,247,.6);--g:rgba(255,255,255,.07)" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude 窗口</span></div><i class="tag">Tailscale</i></a>
 </div>
-<footer>页面版本 v12</footer>
+<footer>页面版本 v13</footer>
 </div>
 <script>
 // 禁用页面缩放：iOS Safari 无视 user-scalable=no，需要拦截专有手势事件与多指移动
@@ -58,7 +59,7 @@ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault
 </script>
 <script>
 // 自动更新：每次打开/回到前台都查 hub-version.json（不走缓存），版本更高就换个网址强制重新加载
-(function(){var V=12;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+(function(){var V=13;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
  if(j.v>V&&sessionStorage.getItem('hubu')!==String(j.v)){sessionStorage.setItem('hubu',String(j.v));location.replace(location.pathname+'?u='+j.v)}}).catch(function(){})}
  chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();
 </script>
