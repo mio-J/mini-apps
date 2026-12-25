@@ -22,6 +22,7 @@
 #include "lwip/etharp.h"
 #include "netif/ethernet.h"
 #include "lwip/tcpip.h"
+#include "esp_rom_crc.h"
 #include "esp32_pc_page.h"  // 网页（gzip），由 esp32-pc.html 生成
 
 #define DEV_MAX    80
@@ -289,10 +290,11 @@ static bool macArg(WebServer &web, uint8_t *mac) {
   return false;
 }
 void appWeb(WebServer &web) {
-  static const char *hdr[] = {"X-PC"};
-  web.collectHeaders(hdr, 1);
+  static const char *hdr[] = {"X-PC", "If-None-Match"};
+  web.collectHeaders(hdr, 2);
   web.on("/lan", HTTP_GET, [&web]() {
     if (!viaMesh()) { web.send(403); return; }
+    if (web.hasArg("scan") && web.header("X-PC") == "1") scanWant = true;  // 顺便开始扫描，省一次来回
     uint32_t gw = ntohl((uint32_t)WiFi.gatewayIP()), now = upSec();
     String j;
     j.reserve(1500);
@@ -363,8 +365,11 @@ void appWeb(WebServer &web) {
   });
   auto pageFn = [&web]() {
     if (!viaMesh()) { web.send(403); return; }
-    web.sendHeader("Content-Encoding", "gzip");
+    static const String tag = "\"" + String(esp_rom_crc32_le(0, PC_PAGE_GZ, PC_PAGE_GZ_LEN), HEX) + "\"";
     web.sendHeader("Cache-Control", "no-cache");
+    web.sendHeader("ETag", tag);
+    if (web.header("If-None-Match") == tag) { web.send(304); return; }  // 手机里存的网页还是最新的，不用重发
+    web.sendHeader("Content-Encoding", "gzip");
     web.send_P(200, "text/html; charset=utf-8", (const char *)PC_PAGE_GZ, PC_PAGE_GZ_LEN);  // 直接从闪存发送
   };
   web.on("/remote", HTTP_GET, pageFn);

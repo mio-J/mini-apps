@@ -98,10 +98,15 @@ $('#mk').addEventListener('click', e => { if (e.target.id === 'mk' || e.target.c
 /* ---------- 功能一：远程开机 ---------- */
 const ICON_PC = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 const ICON_DEV = '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>';
+// 上次的列表存在手机里：打开页面先显示它，再去板子上取新的
+const cache = {
+  get() { try { const d = JSON.parse(localStorage.getItem('esp.lan')); return d && Array.isArray(d.devs) ? { ...d, old: 1, scanning: 0 } : null; } catch { return null; } },
+  set(d) { try { localStorage.setItem('esp.lan', JSON.stringify(d)); } catch {} }
+};
 const power = {
-  id: 'power', name: '远程开机', data: null, err: null, waking: {}, q: '',   // waking[mac] = 发出开机包的时间
+  id: 'power', name: '远程开机', data: cache.get(), err: null, waking: {}, q: '',   // waking[mac] = 发出开机包的时间
   async load(scan) {
-    try { if (scan) await call('/lan/scan', {}); const d = await getJson('/lan'); this.data = d; this.err = null; for (const p of d.devs) if (p.on && this.waking[p.mac]) { delete this.waking[p.mac]; toast(`「${this.title(p)}」已开机`, 5000); navigator.vibrate?.(60); } }
+    try { const d = await getJson(scan ? '/lan?scan=1' : '/lan'); this.data = d; cache.set(d); this.err = null; for (const p of d.devs) if (p.on && this.waking[p.mac]) { delete this.waking[p.mac]; toast(`「${this.title(p)}」已开机`, 5000); navigator.vibrate?.(60); } }
     catch (e) { this.err = e; }
   },
   title: p => p.name || (p.gw ? '路由器' : '未知设备'),
@@ -121,7 +126,7 @@ const power = {
     const d = this.data, key = p => (p.on ? 0 : 1) + (p.name ? 0 : 2), ip = p => p.ip.split('.').reduce((a, b) => a * 256 + +b, 0);
     const l = d.devs.filter(hit).sort((a, b) => key(a) - key(b) || ip(a) - ip(b)), pcs = l.filter(p => p.pc), rest = l.filter(p => !p.pc);
     return (this.err ? `<div class="warn">⚠️ ${esc(this.err.message)}，下面是上次读到的</div>` : '') +
-      `<div class="bar2"><span>${d.scanning ? '<span class="spin"></span>正在扫描局域网…' : `WiFi：${esc(d.ssid)} · ${d.ago < 0 ? '还没扫描' : dur(d.ago) + '前扫描'}`}</span></div>
+      `<div class="bar2"><span>${d.old && !this.err ? '<span class="spin"></span>上次的列表，正在更新…' : d.scanning ? '<span class="spin"></span>正在扫描局域网…' : `WiFi：${esc(d.ssid)} · ${d.ago < 0 ? '还没扫描' : dur(d.ago) + '前扫描'}`}</span></div>
       <h3>电脑 <i>${pcs.length}</i></h3>${pcs.map(p => this.card(p)).join('') || (this.q ? '<div class="hint">没有匹配的电脑</div>' : '') || '<div class="hint">还没认出电脑。电脑要先开着机、连在同一个局域网里，被扫到一次；如果它出现在下面的“其他设备”里，点 ⋯ 标为电脑。</div>'}
       <details ${this.open || this.q || !pcs.length ? 'open' : ''} id="rest"><summary>其他设备 <i>${rest.length}</i></summary>${rest.map(p => this.card(p)).join('')}</details>
       <div class="hint">见过的设备会一直记在板子里，关机后也能在这里点开机。远程开机要电脑插着网线，并在 BIOS 里打开 Wake-on-LAN。</div>`;
