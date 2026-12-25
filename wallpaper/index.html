@@ -82,7 +82,7 @@ a{color:inherit;text-decoration:none}
 <div id="toast"></div>
 <script>
 /* ============ 基础工具 ============ */
-const APP_VER = 10;
+const APP_VER = 11;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DEFAULT_WK = 'UBnVG0bqHSzZoM0A5muGIXL6zURCfPfk';   // 用户本人的 Wallhaven API Key（个人使用）；在「我的」里改成别的或清空即可覆盖
@@ -124,7 +124,8 @@ function viaProxy(url, ttl = 30 * 60e3, g = RT) {
         try {
           lastReq = Date.now();
           const key = String(store.get('wk', DEFAULT_WK)).trim();
-          const full = tpl.replace('{url}', encodeURIComponent(url)) + (key && /\/_p\?/.test(tpl) && /wallhaven\.cc/.test(url) ? '&h=' + encodeURIComponent(JSON.stringify({ 'X-API-Key': key })) : '');
+          const own = /\/_p\?/.test(tpl);   // 只有你自己的 Worker 认识 ttl / h 参数
+          const full = tpl.replace('{url}', encodeURIComponent(url)) + (key && own && /wallhaven\.cc/.test(url) ? '&h=' + encodeURIComponent(JSON.stringify({ 'X-API-Key': key })) : '') + (own && ttl > 0 ? '&ttl=' + Math.min(3600, Math.round(ttl / 1000)) : '');
           const r = await fetch(full, { signal: c.signal, cache: 'no-store' });   // Worker 给所有响应（包括 429）都加了 max-age=300，不绕过的话限流结果会被浏览器缓存 5 分钟
           if (r.status === 429) { limited = true; last = new Error('被 Wallhaven 限流了，稍等一会儿再试'); continue; }
           if (!r.ok) { last = new Error('中转返回 HTTP ' + r.status); continue; }

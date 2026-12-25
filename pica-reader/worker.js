@@ -35,10 +35,12 @@ async function copyProxy(req, url, cors) {
 // ---------- 通用代理 /_p（以后新增站点只改前端，不用再改这里）----------
 // 用法：GET /_p?url=<目标网址>[&cs=gbk][&enc=gbk][&ua=mobile|pc|<自定义UA>][&ref=<Referer>][&h=<JSON 额外请求头>][&m=POST]（POST 时请求体原样转发）
 //   cs  : 响应的字符编码（如 gbk / big5 / shift_jis），Worker 解码成 UTF-8 再返回；不写则按响应头，非文本原样透传（图片等）
+//   ttl : （可选，秒，最大 3600）仅对 GET 的 JSON 响应有效：在 Worker 内存里缓存这么久，减少打到目标站点的请求；
+//         目标站点返回 429（限流）时先等 1.5 秒重试一次，仍被限流就返回之前缓存的旧结果（响应头 x-p-cache: STALE）
 //   enc : 目标网址里的查询参数要用什么编码重新编码（如 gbk；很多老站的搜索框要求 GBK）
 // 响应头：x-final-url（跳转后的最终地址）、x-p-ver（Worker 版本，前端用来判断是否已升级）
 // 安全：只接受来自本项目页面（github.io / localhost）的浏览器请求，且不允许访问内网/本机地址。
-const P_VER = '1';
+const P_VER = '2';
 const P_ORIGINS = [/^https:\/\/mio-j\.github\.io$/, /^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/];
 const P_BLOCK = /^(localhost(:|$)|[^:]*\.(local|internal|localhost)(:|$)|127\.|10\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i;
 const P_UA = {
@@ -61,8 +63,13 @@ function gbkEncode(str) {
   return out;
 }
 
+// 内存缓存（只在同一个 Worker 实例存活期间有效，实例被回收就没了；只是尽量减少请求，不保证命中）
+const PCACHE = new Map();
+const PCACHE_KEEP = 6 * 3600e3, PCACHE_MAX = 200;
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
 async function genericProxy(req, url, cors) {
-  const out = { ...cors, 'access-control-expose-headers': 'x-final-url,x-p-ver', 'x-p-ver': P_VER };
+  const out = { ...cors, 'access-control-expose-headers': 'x-final-url,x-p-ver,x-p-cache', 'x-p-ver': P_VER };
   const fail = (status, message) => new Response(JSON.stringify({ error: message }), { status, headers: { ...out, 'content-type': 'application/json; charset=utf-8' } });
   if (url.pathname === '/_p/ping') return new Response('{"ok":1}', { headers: { ...out, 'content-type': 'application/json' } });
   const origin = req.headers.get('Origin') || '';
@@ -82,10 +89,31 @@ async function genericProxy(req, url, cors) {
   const method = (q.get('m') || req.method).toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
   if (hasBody && req.headers.get('content-type')) h.set('content-type', req.headers.get('content-type'));
+  const ttl = method === 'GET' ? Math.min(3600, Math.max(0, +q.get('ttl') || 0)) * 1000 : 0;
+  const ck = ttl ? `${ua}|${target.href}|${q.get('h') || ''}` : '';
+  const reply = (e, tag) => new Response(e.buf.slice(0), { status: 200, headers: { ...out, 'x-final-url': e.url, 'content-type': e.ct, 'cache-control': 'no-store', 'x-p-cache': tag } });
+  if (ck) { const e = PCACHE.get(ck); if (e && Date.now() - e.t < ttl) return reply(e, 'HIT'); }
+  const go = () => fetch(target.href, { method, headers: h, body: hasBody ? req.body : undefined, redirect: 'follow' });
   let r;
-  try { r = await fetch(target.href, { method, headers: h, body: hasBody ? req.body : undefined, redirect: 'follow' }); }
-  catch (e) { return fail(502, '目标站点连不上：' + e.message); }
-  const hd = { ...out, 'x-final-url': r.url, 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'public, max-age=300' };
+  try {
+    r = await go();
+    if (ck && r.status === 429) { await sleepMs(1500); r = await go(); }
+  } catch (e) {
+    const old = ck && PCACHE.get(ck); if (old) return reply(old, 'STALE');
+    return fail(502, '目标站点连不上：' + e.message);
+  }
+  if (ck) {
+    if (r.status === 429) { const old = PCACHE.get(ck); if (old) return reply(old, 'STALE'); }
+    else if (r.ok && /json/i.test(r.headers.get('content-type') || '')) {
+      const buf = await r.arrayBuffer();
+      if (buf.byteLength < 1.5e6) {
+        PCACHE.set(ck, { t: Date.now(), buf, url: r.url, ct: r.headers.get('content-type') });
+        if (PCACHE.size > PCACHE_MAX) for (const [k, v] of PCACHE) { if (Date.now() - v.t > PCACHE_KEEP || PCACHE.size > PCACHE_MAX) PCACHE.delete(k); else break; }
+      }
+      return reply({ buf, url: r.url, ct: r.headers.get('content-type') }, 'MISS');
+    }
+  }
+  const hd = { ...out, 'x-final-url': r.url, 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': r.ok ? 'public, max-age=300' : 'no-store' };
   const cs = (q.get('cs') || (r.headers.get('content-type') || '').match(/charset=([\w-]+)/i)?.[1] || '').toLowerCase();
   const isText = /^text\/|json|xml|javascript/.test(hd['content-type']);
   if (isText && cs && cs !== 'utf-8' && cs !== 'utf8') {
