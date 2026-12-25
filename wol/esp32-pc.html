@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="远程开机">
-<title>远程开机</title>
+<meta name="apple-mobile-web-app-title" content="ESP32 Remote">
+<title>ESP32 Remote</title>
 <style>
 :root{--bar:#101826;--bg:#0c121c;--card:rgba(255,255,255,.07);--line:rgba(255,255,255,.09);--fg:#eaf1fb;--dim:#8a98ad;--ok:#34d399;--bad:#f87171;--accent:#38bdf8;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
@@ -33,7 +33,6 @@ main{position:fixed;left:0;right:0;bottom:0;top:calc(52px + var(--st));overflow-
 .btn{border:1px solid var(--line);border-radius:14px;padding:12px 18px;background:var(--card);cursor:pointer;font-size:15px}
 .btn.pri{background:linear-gradient(135deg,#38bdf8,#6366f1);border-color:transparent;color:#fff;font-weight:700}
 .btn.bad{background:rgba(248,113,113,.18);color:#fecaca;border-color:rgba(248,113,113,.4)}
-.fab{position:fixed;right:18px;bottom:calc(20px + var(--sb));z-index:12;width:56px;height:56px;border-radius:50%;border:0;background:linear-gradient(135deg,#38bdf8,#6366f1);box-shadow:0 10px 26px rgba(56,189,248,.35);color:#fff;font-size:30px;line-height:1;cursor:pointer}
 .mask{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:none;align-items:flex-end}.mask.on{display:flex}
 .sheet{width:100%;background:#151e2d;border-radius:24px 24px 0 0;padding:20px 18px calc(22px + var(--sb));border-top:1px solid var(--line)}
 .sheet h2{margin:0 0 6px;font-size:18px}.sheet p{margin:0 0 14px;color:var(--dim);font-size:13.5px;line-height:1.65}
@@ -47,131 +46,144 @@ main{position:fixed;left:0;right:0;bottom:0;top:calc(52px + var(--st));overflow-
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--dim);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .hint{color:var(--dim);font-size:12.5px;line-height:1.7;padding:6px 4px}
+#q{width:100%;height:42px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px;outline:none;margin-bottom:12px;-webkit-appearance:none;appearance:none}
+#tabs{position:fixed;left:0;right:0;top:calc(52px + var(--st));z-index:9;height:48px;display:flex;gap:8px;padding:4px 14px 8px;background:var(--bar);overflow-x:auto}
+#tabs button{flex:none;border:0;border-radius:99px;padding:0 16px;background:var(--card);color:var(--dim);font-size:14px;cursor:pointer}
+#tabs button.cur{background:var(--accent);color:#06202e;font-weight:700}
+main{top:calc(100px + var(--st));padding-bottom:calc(28px + var(--sb))}
+h3,summary{margin:14px 4px 10px;font-size:14px;font-weight:700;color:var(--dim);cursor:default}summary{cursor:pointer}h3 i,summary i{font-style:normal;opacity:.7}
+.bar2{font-size:12.5px;color:var(--dim);padding:0 4px}.warn{color:#fecaca;font-size:13px;padding:0 4px 10px}
+.pc{padding:14px}.pc.off .ico{background:var(--card)}.pc.off .ico svg{stroke:var(--dim)}.pc small.s{font-family:inherit}.onl{color:var(--ok)}.wk{color:var(--accent)}
+.pc small{overflow:hidden;text-overflow:ellipsis}
+.kv{border:1px solid var(--line);border-radius:20px;background:var(--card);padding:4px 16px}.kv div{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid var(--line);font-size:15px}.kv div:last-child{border:0}.kv span{color:var(--dim);flex:none}.kv b{font-weight:600;text-align:right;word-break:break-all}
 </style></head>
 <body>
-<header class="top"><h1>远程开机</h1><span class="st" id="st"><span class="dot"></span>检测中</span>
+<header class="top"><h1>ESP32 Remote</h1><span class="st" id="st"><span class="dot"></span>检测中</span>
   <button class="ib" id="rf" aria-label="刷新"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></button></header>
+<nav id="tabs"></nav>
 <main id="mn"></main>
-<button class="fab" id="ad" aria-label="添加电脑">+</button>
 <div class="mask" id="mk"><div class="sheet" id="sh"></div></div>
 <div id="toast"></div>
 <script>
 const $ = (s, e = document) => e.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const store = { get(k, d) { try { const v = localStorage.getItem('wl.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('wl.' + k, JSON.stringify(v)); } catch {} } };
-const api = () => '';   // 页面由单片机提供，和接口同源：没有跨域、没有混合内容问题
 let toastT; function toast(m, ms = 2400) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 const bytes = s => new TextEncoder().encode(s).length;
-const normMac = s => { const h = String(s).replace(/[^0-9a-fA-F]/g, ''); return h.length === 12 ? h.toUpperCase().match(/../g).join(':') : ''; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // 所有请求都经过这里：必须带 X-PC，超时 10 秒
-async function call(path, { method = 'GET', form } = {}) {
+async function call(path, form) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 10000);
   try {
-    const r = await fetch(api() + path, { method, signal: c.signal, cache: 'no-store', headers: { 'X-PC': '1', ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body: form ? new URLSearchParams(form).toString() : undefined });
+    const r = await fetch(path, { method: form ? 'POST' : 'GET', signal: c.signal, cache: 'no-store', headers: { 'X-PC': '1', ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body: form ? new URLSearchParams(form).toString() : undefined });
     const text = await r.text();
-    if (!r.ok) { const e = new Error({ 400: '参数不对，或没有这个编号', 403: '被拒绝（没走组网，或缺少 X-PC）', 404: '转发服务不支持这个接口', 500: '单片机发送失败', 502: '转发服务连不上单片机' }[r.status] || ('HTTP ' + r.status)); e.status = r.status; e.detail = text; throw e; }
-    return text;
+    if (!r.ok) throw Object.assign(new Error(text || ({ 403: '被拒绝（没走组网）', 404: '板子不支持这个功能', 500: '板子发送失败' }[r.status] || 'HTTP ' + r.status)), { status: r.status });
+    setStatus(true); return text;
   } catch (e) {
     if (e.status) throw e;
-    const m = new Error(e.name === 'AbortError' ? '请求超时（10 秒）' : '连不上：请确认手机已开 Tailscale'); m.net = true; throw m;
+    setStatus(false); throw new Error(e.name === 'AbortError' ? '请求超时（10 秒）' : '连不上：请确认手机已开 Tailscale');
   } finally { clearTimeout(t); }
 }
-const getList = async () => { const j = JSON.parse(await call('/pc/list')); if (!Array.isArray(j)) throw new Error('列表格式不对'); return j; };
-
-const ICON_PC = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
-let LIST = [], online = null, loading = false;
-const setStatus = (ok, txt) => { online = ok; $('#st').innerHTML = `<span class="dot ${ok ? 'ok' : 'bad'}"></span>${esc(txt)}`; };
-
-async function refresh() {
-  if (loading) return; loading = true;
-  if (!LIST.length) $('#mn').innerHTML = '<div class="empty"><span class="spin"></span>读取电脑列表…</div>';
-  try { LIST = await getList(); setStatus(true, '单片机在线'); store.set('cache', LIST); draw(); }
-  catch (e) { setStatus(false, '连不上'); LIST = store.get('cache', []); drawError(e); }
-  loading = false;
-}
-function drawError(e) {
-  $('#mn').innerHTML = `<div class="empty">⚠️ ${esc(e.message)}<br><button class="btn pri" id="rt">重试</button></div>${LIST.length ? '<div class="hint">下面是上次读到的列表（离线缓存，不能开机）：</div>' + LIST.map((p, i) => card(p, i, true)).join('') : ''}`;
-  $('#rt').onclick = refresh;
-}
-const sentAt = {};
-function card(p, i, off) {
-  const t = sentAt[p.mac], ago = t ? Math.round((Date.now() - t) / 1000) : 0;
-  return `<div class="pc"><div class="ico">${ICON_PC}</div><div class="info"><b>${esc(p.name)}</b><small>${esc(p.mac)}</small>${t ? `<small class="sent">开机包已发出 ${ago < 60 ? ago + ' 秒前' : Math.round(ago / 60) + ' 分钟前'}</small>` : ''}</div>
-  <button class="wake" data-w="${i}" ${off ? 'disabled' : ''}>开机</button><button class="more" data-m="${i}" aria-label="更多">⋯</button></div>`;
-}
-function draw() {
-  if (!LIST.length) { $('#mn').innerHTML = '<div class="empty">还没有添加电脑<br>点右下角「+」，填名称和有线网卡的 MAC 地址<br><button class="btn pri" id="ad2">添加第一台</button></div>'; $('#ad2').onclick = addSheet; return; }
-  $('#mn').innerHTML = LIST.map((p, i) => card(p, i)).join('') + `<div class="hint">「开机」发出的是网络唤醒包，不代表电脑已经开机。电脑需要在 BIOS 里开启 Wake-on-LAN，并且用网线连接。最多 8 台。</div>`;
-}
-$('#mn').addEventListener('click', e => {
-  const w = e.target.closest('[data-w]'), m = e.target.closest('[data-m]');
-  if (w) wakeSheet(+w.dataset.w); else if (m) moreSheet(+m.dataset.m);
-});
+const getJson = async p => JSON.parse(await call(p));
+const setStatus = ok => { $('#st').innerHTML = `<span class="dot ${ok ? 'ok' : 'bad'}"></span>${ok ? '在线' : '连不上'}`; };
+const dur = s => s < 60 ? s + ' 秒' : s < 3600 ? Math.floor(s / 60) + ' 分钟' : s < 86400 ? Math.floor(s / 3600) + ' 小时' : Math.floor(s / 86400) + ' 天';
+const errBox = e => `<div class="empty">⚠️ ${esc(e.message)}<br><button class="btn pri" data-act="retry">重试</button></div>`;
 
 /* ---------- 底部面板 ---------- */
 const sheet = html => { $('#sh').innerHTML = html; $('#mk').classList.add('on'); };
 const closeSheet = () => $('#mk').classList.remove('on');
-$('#mk').addEventListener('click', e => { if (e.target.id === 'mk') closeSheet(); });
-$('#rf').onclick = () => { refresh(); };
+const sheetOpen = () => $('#mk').classList.contains('on');
+$('#mk').addEventListener('click', e => { if (e.target.id === 'mk' || e.target.closest('[data-close]')) closeSheet(); });
 
-function wakeSheet(i) {
-  const p = LIST[i]; if (!p) return;
-  sheet(`<h2>给「${esc(p.name)}」开机？</h2><p>向 ${esc(p.mac)} 发送网络唤醒包。电脑没反应的话，多半是 BIOS 没开 Wake-on-LAN，或者没插网线。</p><div class="row"><button class="btn" id="n">取消</button><button class="btn pri" id="y">发送开机包</button></div>`);
-  $('#n').onclick = closeSheet;
-  $('#y').onclick = async () => {
-    const y = $('#y'); y.disabled = true; y.textContent = '发送中…';
-    try {
-      // 安全起见：发送前重新读一次列表，按 MAC 找到当前编号（别处增删过也不会开错机器）
-      const fresh = await getList(); const idx = fresh.findIndex(x => x.mac === p.mac);
-      if (idx < 0) { LIST = fresh; draw(); closeSheet(); return toast('这台电脑已经不在列表里了'); }
-      await call('/pc/wake', { method: 'POST', form: { i: idx } });
-      sentAt[p.mac] = Date.now(); LIST = fresh; draw(); closeSheet(); toast('开机包已发出（不代表电脑已开机）', 3500); navigator.vibrate?.(30);
-    } catch (e) { y.disabled = false; y.textContent = '发送开机包'; toast('失败：' + e.message, 4000); }
-  };
-}
-function moreSheet(i) {
-  const p = LIST[i]; if (!p) return;
-  sheet(`<h2>${esc(p.name)}</h2><p>${esc(p.mac)}</p><div class="row"><button class="btn" id="n">关闭</button><button class="btn bad" id="d">删除这台</button></div>`);
-  $('#n').onclick = closeSheet;
-  $('#d').onclick = () => {
-    sheet(`<h2>删除「${esc(p.name)}」？</h2><p>只是从单片机的列表里删除，不影响电脑本身。删除后后面几台的编号会往前移。</p><div class="row"><button class="btn" id="n">取消</button><button class="btn bad" id="y">确认删除</button></div>`);
-    $('#n').onclick = closeSheet;
-    $('#y').onclick = async () => {
-      const y = $('#y'); y.disabled = true;
-      try {
-        const fresh = await getList(); const idx = fresh.findIndex(x => x.mac === p.mac);
-        if (idx < 0) { LIST = fresh; draw(); closeSheet(); return toast('已经不在列表里了'); }
-        await call('/pc/del', { method: 'POST', form: { i: idx } }); closeSheet(); toast('已删除'); LIST = []; refresh();
-      } catch (e) { y.disabled = false; toast('失败：' + e.message, 4000); }
-    };
-  };
-}
-function addSheet() {
-  if (LIST.length >= 8) return toast('最多 8 台，先删掉一台');
-  sheet(`<h2>添加电脑</h2><p>MAC 填<b>有线网卡</b>的地址（无线网卡一般不支持远程唤醒）。Windows 上在命令行输入 <code>ipconfig /all</code> 看「物理地址」。</p>
-  <label>名称 <span class="cnt" id="cn">0 / 23 字节</span></label><input id="nm" placeholder="例如：我的电脑" autocomplete="off">
-  <label>MAC 地址</label><input id="mc" placeholder="A1:B2:C3:D4:E5:F6" autocapitalize="characters" autocomplete="off" spellcheck="false">
-  <div class="row"><button class="btn" id="n">取消</button><button class="btn pri" id="y">添加</button></div>`);
-  const nm = $('#nm'), cn = $('#cn');
-  nm.oninput = () => { const b = bytes(nm.value); cn.textContent = b + ' / 23 字节'; cn.classList.toggle('bad', b > 23); };
-  $('#n').onclick = closeSheet;
-  $('#y').onclick = async () => {
-    const name = nm.value.trim(), mac = normMac($('#mc').value);
-    if (!name) return toast('填一个名称');
-    if (bytes(name) > 23) return toast('名称太长了（最多 23 字节，约 7 个汉字）');
-    if (!mac) return toast('MAC 地址不对，需要 12 位十六进制');
-    if (LIST.some(p => p.mac.toUpperCase() === mac)) return toast('这个 MAC 已经添加过了');
-    const y = $('#y'); y.disabled = true;
-    try { await call('/pc/add', { method: 'POST', form: { name, mac } }); closeSheet(); toast('已添加'); LIST = []; refresh(); }
-    catch (e) { y.disabled = false; toast('失败：' + e.message, 4000); }
-  };
-}
-$('#ad').onclick = addSheet;
-setInterval(() => { if (LIST.length && !$('#mk').classList.contains('on') && Object.keys(sentAt).length) draw(); }, 15000);
-addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+/* ---------- 功能一：远程开机 ---------- */
+const ICON_PC = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+const ICON_DEV = '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>';
+const power = {
+  id: 'power', name: '远程开机', data: null, err: null, waking: {}, q: '',   // waking[mac] = 发出开机包的时间
+  async load(scan) {
+    try { if (scan) await call('/lan/scan', {}); const d = await getJson('/lan'); this.data = d; this.err = null; for (const p of d.devs) if (p.on && this.waking[p.mac]) { delete this.waking[p.mac]; toast(`「${this.title(p)}」已开机`, 5000); navigator.vibrate?.(60); } }
+    catch (e) { this.err = e; }
+  },
+  title: p => p.name || (p.gw ? '路由器' : '未知设备'),
+  find(mac) { return this.data?.devs.find(p => p.mac === mac); },
+  card(p) {
+    const w = this.waking[p.mac], s = w && Math.round((Date.now() - w) / 1000);
+    const st = p.on ? `<span class="onl">● ${p.pc ? '已开机' : '在线'}</span>` : w ? (s < 180 ? `<span class="wk">开机包已发出 ${s} 秒，等它上线…</span>` : '<span class="wk">3 分钟还没上线，可能没开成</span>') : p.ago >= 0 ? `○ 离线 · ${dur(p.ago)}前见过` : '○ 离线';
+    return `<div class="pc${p.on ? '' : ' off'}"><div class="ico">${p.pc ? ICON_PC : ICON_DEV}</div><div class="info"><b>${esc(this.title(p))}</b><small>${esc(p.ip)}</small><small class="s">${st}</small></div>
+    ${p.on ? '' : `<button class="wake" data-wake="${esc(p.mac)}">开机</button>`}<button class="more" data-more="${esc(p.mac)}" aria-label="更多">⋯</button></div>`;
+  },
+  html() {
+    if (!this.data) return this.err ? errBox(this.err) : '<div class="empty"><span class="spin"></span>读取设备…</div>';
+    return `<input id="q" type="search" placeholder="搜索名称、IP、MAC" value="${esc(this.q)}" autocomplete="off"><div id="lst">${this.list()}</div>`;
+  },
+  list() {
+    const hit = p => { const q = this.q.trim().toLowerCase(); return !q || [this.title(p), p.ip, p.mac].some(v => v.toLowerCase().includes(q)); };
+    const d = this.data, key = p => (p.on ? 0 : 1) + (p.name ? 0 : 2), ip = p => p.ip.split('.').reduce((a, b) => a * 256 + +b, 0);
+    const l = d.devs.filter(hit).sort((a, b) => key(a) - key(b) || ip(a) - ip(b)), pcs = l.filter(p => p.pc), rest = l.filter(p => !p.pc);
+    return (this.err ? `<div class="warn">⚠️ ${esc(this.err.message)}，下面是上次读到的</div>` : '') +
+      `<div class="bar2"><span>${d.scanning ? '<span class="spin"></span>正在扫描局域网…' : `WiFi：${esc(d.ssid)} · ${d.ago < 0 ? '还没扫描' : dur(d.ago) + '前扫描'}`}</span></div>
+      <h3>电脑 <i>${pcs.length}</i></h3>${pcs.map(p => this.card(p)).join('') || (this.q ? '<div class="hint">没有匹配的电脑</div>' : '') || '<div class="hint">还没认出电脑。电脑要先开着机、连在同一个局域网里，被扫到一次；如果它出现在下面的“其他设备”里，点 ⋯ 标为电脑。</div>'}
+      <details ${this.open || this.q || !pcs.length ? 'open' : ''} id="rest"><summary>其他设备 <i>${rest.length}</i></summary>${rest.map(p => this.card(p)).join('')}</details>
+      <div class="hint">见过的设备会一直记在板子里，关机后也能在这里点开机。远程开机要电脑插着网线，并在 BIOS 里打开 Wake-on-LAN。</div>`;
+  },
+  click(t) {
+    const w = t.closest('[data-wake]'), m = t.closest('[data-more]');
+    if (w) this.wake(w.dataset.wake); else if (m) this.more(m.dataset.more);
+  },
+  async wake(mac) {
+    try { await call('/lan/wake', { mac }); this.waking[mac] = Date.now(); draw(); toast('开机包已发出，正在等它上线'); navigator.vibrate?.(30); }
+    catch (e) { toast('失败：' + e.message, 4000); }
+  },
+  more(mac) {
+    const p = this.find(mac); if (!p) return;
+    sheet(`<h2>${esc(this.title(p))}</h2><p>${esc(p.ip)} · ${esc(p.mac)}</p>
+      <label>名称 <span class="cnt" id="cn"></span></label><input id="nm" value="${esc(p.name)}" placeholder="留空 = 自动识别" autocomplete="off">
+      <div class="row"><button class="btn" id="ty">${p.pc ? '不是电脑' : '标为电脑'}</button><button class="btn" id="wk">发开机包</button><button class="btn bad" id="dl">忘记</button></div>
+      <div class="row"><button class="btn" data-close>关闭</button><button class="btn pri" id="ok">保存名称</button></div>`);
+    const nm = $('#nm'), run = async (path, form, msg) => { try { await call(path, form); closeSheet(); toast(msg); await this.load(); draw(); } catch (e) { toast('失败：' + e.message, 4000); } };
+    nm.oninput = () => { const b = bytes(nm.value); $('#cn').textContent = b + ' / 23 字节'; $('#cn').classList.toggle('bad', b > 23); };
+    $('#ok').onclick = () => { const name = nm.value.trim(); if (bytes(name) > 23) return toast('名称太长了（约 7 个汉字）'); if (/["\\]/.test(name)) return toast('名称里不能有引号和反斜杠'); run('/lan/set', { mac, name }, '已保存'); };
+    $('#ty').onclick = () => run('/lan/set', { mac, pc: p.pc ? 0 : 1 }, '已修改');
+    $('#wk').onclick = () => { closeSheet(); this.wake(mac); };
+    $('#dl').onclick = () => { if (p.on) return toast('它还在线，忘记后又会被扫到'); run('/lan/del', { mac }, '已忘记'); };
+  },
+  async tick(n) {   // 每 2 秒一次
+    const now = Date.now(), wait = Object.values(this.waking).some(t => now - t < 180000);
+    if (this.data?.scanning || (wait ? n % 2 === 0 : n % 15 === 0)) await this.load(wait && !this.data?.scanning && n % 5 === 0);
+  }
+};
 
+/* ---------- 功能二：板子状态 ---------- */
+const board = {
+  id: 'board', name: '板子状态', data: null, err: null,
+  async load() { try { this.data = await getJson('/status'); this.err = null; } catch (e) { this.err = e; } },
+  html() {
+    if (this.err) return errBox(this.err);
+    const d = this.data; if (!d) return '<div class="empty"><span class="spin"></span>读取中…</div>';
+    const q = d.rssi > -60 ? '很好' : d.rssi > -70 ? '一般' : '较弱';
+    return '<div class="kv">' + [['已运行', dur(d.up)], ['空闲内存', d.heap + ' KB'], ['WiFi', d.ssid], ['信号', `${d.rssi} dBm（${q}）`], ['局域网地址', d.ip], ['组网地址', d.mesh], ['上次重启', d.reset]].map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
+  },
+  async tick(n) { if (n % 5 === 0) await this.load(); }
+};
+
+/* 加新功能：照上面写一个对象（id、name、load、html，可选 click、tick），放进这个数组就会多一个标签 */
+const MODULES = [power, board];
+
+let cur = MODULES.find(m => '#' + m.id === location.hash) || MODULES[0], n = 0, busy = false;
+function draw() {
+  if (cur.id === 'power' && $('#rest') && !power.q) power.open = $('#rest').open;
+  if (cur.id === 'power' && $('#q') && document.activeElement === $('#q')) { $('#lst').innerHTML = power.list(); return; }   // 正在打字：只更新列表
+  $('#tabs').innerHTML = MODULES.map(m => `<button class="${m === cur ? 'cur' : ''}" data-tab="${m.id}">${m.name}</button>`).join('');
+  $('#mn').innerHTML = cur.html();
+}
+async function show(m, scan) { cur = m; history.replaceState(null, '', '#' + m.id); draw(); await m.load(scan); if (cur === m) draw(); }
+$('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { $('#mn').scrollTop = 0; show(MODULES.find(m => m.id === t.dataset.tab)); } });
+$('#mn').addEventListener('click', e => { if (e.target.closest('[data-act=retry]')) show(cur, true); else cur.click?.(e.target); });
+$('#mn').addEventListener('input', e => { if (e.target.id === 'q') { power.q = e.target.value; $('#lst').innerHTML = power.list(); } });
+$('#rf').onclick = () => show(cur, true);
+setInterval(async () => { if (document.hidden || busy) return; busy = true; const m = cur; await m.tick(++n); busy = false; if (m === cur && !sheetOpen()) draw(); }, 2000);
+addEventListener('visibilitychange', () => { if (!document.hidden) show(cur, true); });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
-refresh();
+show(cur, true);
 </script>
 </body></html>

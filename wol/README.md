@@ -1,44 +1,65 @@
-# 远程开机（ESP32 页面）
+# ESP32 Remote
 
-把界面放进单片机里，由单片机自己提供 `/pc` 页面。页面和接口同源（都是 `http://100.126.173.54`），所以**不需要服务器、不需要给接口加跨域头**。
+跑在 ESP32 上的遥控页面，由单片机自己提供。目前有两个标签：
 
-> 为什么不能放在 GitHub Pages：Pages 是 https，浏览器禁止 https 页面去请求 http 接口（混合内容拦截），加了 CORS 也一样。
+- **远程开机**：自动列出板子所在局域网里的设备，离线的可以点“开机”。不用手动添加
+- **板子状态**：运行时间、内存、WiFi 信号等
+
+地址：`http://100.126.173.54/remote`（旧地址 `/pc` 也能用）。手机要先连上 Tailscale。
+
+> 为什么不能放在 GitHub Pages：Pages 是 https，浏览器禁止 https 页面去请求 http 接口。所以首页入口直接指向单片机。
 
 ## 文件
-- `esp32-pc.html`：单文件页面（约 14.7KB，不依赖任何外部资源）。
-- `esp32_pc_page.h`：同一个页面的 gzip 版 C 数组（约 6KB），直接放进固件。由 `esp32-pc.html` 生成。
 
-## 固件里要做的
-1. 把 `GET /pc` 的响应体换成 `PC_PAGE_GZ`（`PC_PAGE_GZ_LEN` 字节）。
-2. 响应头加：`Content-Type: text/html; charset=utf-8` 和 `Content-Encoding: gzip`。
-3. 其余接口（`/pc/list` `/pc/wake` `/pc/add` `/pc/del`）和 `X-PC: 1` 校验保持不变。页面发请求时本来就带这个头。
-4. 浏览器会顺带请求 `/favicon.ico`，返回 404 或 204 即可。
+| 文件 | 内容 |
+|---|---|
+| `esp32-pc.html` | 页面源码，单文件，不依赖外部资源。改页面改这个 |
+| `esp32_pc_page.h` | 上面页面的 gzip 版 C 数组，编进固件。由 `make_header.py` 生成，不要手改 |
+| `make_header.py` | 改完页面后运行 `python make_header.py` |
+| `firmware/app.ino` | 单片机上的接口代码（扫描、开机、页面），只供查看和对照 |
 
-esp_http_server 示例：
+`app.ino` 不能单独编译，它依赖组网部分。完整固件在另一个私有仓库，**组网代码、WiFi 密码和密钥都不要放进这个公开仓库**。
 
-```c
-#include "esp32_pc_page.h"
-static esp_err_t pc_page(httpd_req_t *r) {
-  httpd_resp_set_type(r, "text/html; charset=utf-8");
-  httpd_resp_set_hdr(r, "Content-Encoding", "gzip");
-  httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
-  return httpd_resp_send(r, (const char *)PC_PAGE_GZ, PC_PAGE_GZ_LEN);
-}
+页面改完后，要重新编译烧录单片机才会生效。
+
+## 怎么找到设备
+
+- 打开页面时扫一次，没人看时每 30 分钟扫一次，一轮约 10~15 秒。
+- 关着的电脑扫不到，所以板子会记住见过的设备（最多 80 台，断电不丢）。**电脑要先在这个局域网里开机出现过一次**，之后关机也会留在列表里。
+- 名字来自 NetBIOS / mDNS，有些设备不回答，会显示“未知设备”，可以点 ⋯ 改名。电脑也可能没被认出来，可以点 ⋯ 标为电脑。
+- 能不能真的开机，还要看电脑：插网线，BIOS 打开 Wake-on-LAN。
+
+## 接口
+
+只能从组网访问，否则 403。所有 POST 必须带请求头 `X-PC: 1`，参数用表单格式，UTF-8。
+
+| 接口 | 参数 | 说明 |
+|---|---|---|
+| `GET /lan` | | 设备列表 |
+| `POST /lan/scan` | | 开始扫描，两次至少隔 8 秒 |
+| `POST /lan/wake` | `mac` | 发开机包。不要求在列表里 |
+| `POST /lan/set` | `mac`，`name` 和/或 `pc` | 改名（最多 23 字节，留空恢复自动识别）；`pc` 填 1 或 0 |
+| `POST /lan/del` | `mac` | 忘记这台设备，在线的会再被扫到 |
+| `GET /status` | | 板子状态 |
+
+`GET /lan` 返回：
+
+```json
+{"scanning":0,"ago":12,"ssid":"WiFi 名","devs":[
+  {"mac":"A1:B2:C3:D4:E5:F6","ip":"192.168.0.10","name":"MY-PC","pc":1,"on":0,"gw":0,"ago":3600}]}
 ```
 
-Arduino `WebServer` 示例：
+`scanning` 正在扫描；`ago` 多少秒前（外层是上次扫描，设备里是最后见到），-1 表示开机后还没有过；`pc` 是电脑；`on` 在线；`gw` 是路由器。
 
-```cpp
-#include "esp32_pc_page.h"
-server.on("/pc", HTTP_GET, [](){
-  server.sendHeader("Content-Encoding", "gzip");
-  server.sendHeader("Cache-Control", "no-cache");
-  server.send_P(200, "text/html; charset=utf-8", (const char*)PC_PAGE_GZ, PC_PAGE_GZ_LEN);
-});
+```
+curl -H "X-PC: 1" -d "mac=A1:B2:C3:D4:E5:F6" http://100.126.173.54/lan/wake
 ```
 
-## 使用
-手机开着 Tailscale，Safari 打开 `http://100.126.173.54/pc`，可以「添加到主屏幕」。
+200 成功（开机接口只表示包已发出，不代表已开机）；400 参数不对；403 没走组网或缺请求头；404 没有这台设备；500 发送失败。
 
-## 重新生成
-改了 `esp32-pc.html` 后，重新生成 `esp32_pc_page.h`（gzip 后转成 C 数组）。
+旧接口 `/pc/list` `/pc/add` `/pc/del` `/pc/wake` 已经去掉。
+
+## 加新功能
+
+1. 固件：在 `app.ino` 的 `appWeb()` 里加接口。
+2. 页面：在 `esp32-pc.html` 里照 `power` 或 `board` 写一个对象，放进 `MODULES` 数组，就会多一个标签。

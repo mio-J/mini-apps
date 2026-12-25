@@ -42,11 +42,11 @@ footer{padding:26px 6px 0;font-size:11px;color:#9aa1ad;letter-spacing:.5px}
   <a class="t" style="--c:#d4cde2" href="anime-reader/"><img src="anime-reader/icon-192.png" alt=""><div><b>追番</b><span>放送表 / 在线看</span></div><i class="tag">Tailscale</i></a>
   <a class="t" style="--c:#e4c8cf" href="movie-db/"><img src="movie-db/icon-192.png" alt=""><div><b>影库</b><span>评分 / 评论 / 榜单</span></div></a>
   <a class="t wide" style="--c:#ffffff" href="wallpaper/"><img src="wallpaper/icon-192.png" alt=""><div><b>壁纸</b><span>Wallhaven + 必应每日，按手机比例筛</span></div></a>
-  <a class="t" style="--c:#bfd7e4" href="http://100.126.173.54/pc"><img src="wol/icon-192.png" alt=""><div><b>远程开机</b><span>唤醒家里的电脑</span></div><i class="tag">Tailscale</i></a>
+  <a class="t" style="--c:#bfd7e4" href="http://100.126.173.54/remote"><img src="wol/icon-192.png" alt=""><div><b>ESP32 Remote</b><span>局域网设备 / 远程开机</span></div><i class="tag">Tailscale</i></a>
   <a class="t" style="--c:#e2bcb6" href="heartbeat-bpm/"><img src="heartbeat-bpm/icon-192.png" alt=""><div><b>心跳</b><span>单手点屏幕测 BPM</span></div></a>
   <a class="t wide" style="--c:#2a2e36;--t:#f4f5f7;--d:rgba(244,245,247,.6);--g:rgba(255,255,255,.07)" href="http://100.77.64.98:8765/"><img src="remote-claude/icon-192.png" alt=""><div><b>远程 Claude</b><span>远程操控电脑上的 Claude 窗口</span></div><i class="tag">Tailscale</i></a>
 </div>
-<footer>页面版本 v13</footer>
+<footer>页面版本 v14</footer>
 </div>
 <script>
 // 禁用页面缩放：iOS Safari 无视 user-scalable=no，需要拦截专有手势事件与多指移动
@@ -59,7 +59,7 @@ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault
 </script>
 <script>
 // 自动更新：每次打开/回到前台都查 hub-version.json（不走缓存），版本更高就换个网址强制重新加载
-(function(){var V=13;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+(function(){var V=14;function chk(){fetch('hub-version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
  if(j.v>V&&sessionStorage.getItem('hubu')!==String(j.v)){sessionStorage.setItem('hubu',String(j.v));location.replace(location.pathname+'?u='+j.v)}}).catch(function(){})}
  chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();
 </script>
