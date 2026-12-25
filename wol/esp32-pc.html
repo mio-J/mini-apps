@@ -170,16 +170,22 @@ const board = {
 const MODULES = [power, board];
 
 let cur = MODULES.find(m => '#' + m.id === location.hash) || MODULES[0], n = 0, busy = false;
+// 手指按着时不重画：按下和抬起之间按钮被换掉，这一下就点不中了。内容没变也不重画
+let held = 0;
+addEventListener('pointerdown', () => { held = Date.now(); }, true);
+['pointerup', 'pointercancel'].forEach(t => addEventListener(t, () => setTimeout(() => { held = 0; }, 60), true));
+const put = (el, html) => { if (el.src0 !== html) { el.src0 = html; el.innerHTML = html; } };
 function draw() {
+  if (held && Date.now() - held < 3000) { setTimeout(draw, 150); return; }
   if (cur.id === 'power' && $('#rest') && !power.q) power.open = $('#rest').open;
-  if (cur.id === 'power' && $('#q') && document.activeElement === $('#q')) { $('#lst').innerHTML = power.list(); return; }   // 正在打字：只更新列表
-  $('#tabs').innerHTML = MODULES.map(m => `<button class="${m === cur ? 'cur' : ''}" data-tab="${m.id}">${m.name}</button>`).join('');
-  $('#mn').innerHTML = cur.html();
+  if (cur.id === 'power' && $('#q') && document.activeElement === $('#q')) { put($('#lst'), power.list()); $('#mn').src0 = null; return; }   // 正在打字：只更新列表
+  put($('#tabs'), MODULES.map(m => `<button class="${m === cur ? 'cur' : ''}" data-tab="${m.id}">${m.name}</button>`).join(''));
+  put($('#mn'), cur.html());
 }
 async function show(m, scan) { cur = m; history.replaceState(null, '', '#' + m.id); draw(); await m.load(scan); if (cur === m) draw(); }
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { $('#mn').scrollTop = 0; show(MODULES.find(m => m.id === t.dataset.tab)); } });
 $('#mn').addEventListener('click', e => { if (e.target.closest('[data-act=retry]')) show(cur, true); else cur.click?.(e.target); });
-$('#mn').addEventListener('input', e => { if (e.target.id === 'q') { power.q = e.target.value; $('#lst').innerHTML = power.list(); } });
+$('#mn').addEventListener('input', e => { if (e.target.id === 'q') { power.q = e.target.value; put($('#lst'), power.list()); $('#mn').src0 = null; } });
 $('#rf').onclick = () => show(cur, true);
 setInterval(async () => { if (document.hidden || busy) return; busy = true; const m = cur; await m.tick(++n); busy = false; if (m === cur && !sheetOpen()) draw(); }, 2000);
 addEventListener('visibilitychange', () => { if (!document.hidden) show(cur, true); });
